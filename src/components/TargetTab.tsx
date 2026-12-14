@@ -33,26 +33,26 @@ function statusMeta(status: TargetAllocationStatus): {
     case 'SIAP BAYAR':
       return {
         label: 'SIAP BAYAR',
-        badgeClass: 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950',
+        badgeClass: 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950',
         barClass: 'bg-emerald-500',
       };
     case 'PROSES':
       return {
         label: 'PROSES',
-        badgeClass: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
-        barClass: 'bg-blue-600',
+        badgeClass: 'bg-[#FFEDD5] text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]',
+        barClass: 'bg-[#F97316] dark:bg-[#FB923C]',
       };
     case 'ANTRI':
       return {
         label: 'ANTRI',
-        badgeClass: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300',
-        barClass: 'bg-slate-300 dark:bg-slate-600',
+        badgeClass: 'bg-[#FFF7ED] text-[#78716C] dark:bg-[#2A2420] dark:text-stone-300',
+        barClass: 'bg-[#E7D7C9] dark:bg-stone-600',
       };
     case 'NONAKTIF':
       return {
         label: 'NONAKTIF',
-        badgeClass: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-        barClass: 'bg-slate-300 dark:bg-slate-700',
+        badgeClass: 'bg-[#FFF7ED] text-[#78716C]/70 dark:bg-[#221D1A] dark:text-stone-400',
+        barClass: 'bg-[#E7D7C9] dark:bg-stone-700',
       };
   }
 }
@@ -145,17 +145,17 @@ export function TargetTab({
   return (
     <div className="space-y-4">
       {/* Pool & Overall Progress Summary */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-700 dark:bg-slate-800">
+      <section className="rounded-2xl border border-[#F3E8DE] bg-white p-4 shadow-xs dark:border-[#332B26] dark:bg-[#1F1B18]">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            <p className="text-xs font-medium text-[#78716C] dark:text-stone-400">
               Saldo Tersedia Mengalir (Waterfall)
             </p>
             <p
               className={`tabular-nums mt-0.5 text-2xl font-extrabold tracking-tight ${
                 summary.availableBalance < 0
                   ? 'text-red-600 dark:text-red-400'
-                  : 'text-blue-600 dark:text-blue-400'
+                  : 'text-[#F97316] dark:text-[#FB923C]'
               }`}
             >
               {formatRupiah(summary.availableBalance)}
@@ -164,7 +164,7 @@ export function TargetTab({
           <button
             type="button"
             onClick={openAddForm}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#F97316] px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#EA580C] active:scale-[0.98]"
           >
             <PlusIcon className="h-3.5 w-3.5" />
             Target Baru
@@ -173,7 +173,7 @@ export function TargetTab({
 
         <div className="mt-3">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-600 dark:text-slate-300">
+            <span className="font-medium text-[#78716C] dark:text-stone-300">
               Progres Keseluruhan ({completedCount}/{targets.length} selesai
               {readyCount > 0 ? ` · ${readyCount} siap bayar` : ''})
             </span>
@@ -181,22 +181,22 @@ export function TargetTab({
               {summary.overallProgressPercent}%
             </span>
           </div>
-          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#F3E8DE] dark:bg-[#2C2520]">
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all"
+              className="h-full rounded-full bg-emerald-500 transition-[width] duration-500 ease-out"
               style={{ width: `${summary.overallProgressPercent}%` }}
             />
           </div>
-          <div className="mt-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-2 flex items-center justify-between text-xs text-[#78716C] dark:text-stone-400">
             <span>
               Sudah dieksekusi:{' '}
-              <strong className="tabular-nums text-slate-800 dark:text-slate-200">
+              <strong className="tabular-nums text-[#1C1917] dark:text-stone-200">
                 {formatRupiah(summary.totalExecutedTargets)}
               </strong>
             </span>
             <span>
               Total:{' '}
-              <strong className="tabular-nums text-slate-800 dark:text-slate-200">
+              <strong className="tabular-nums text-[#1C1917] dark:text-stone-200">
                 {formatRupiah(summary.totalTargetsAmount)}
               </strong>
             </span>
@@ -209,15 +209,15 @@ export function TargetTab({
         <form
           ref={formRef}
           onSubmit={handleSubmit}
-          className="rounded-2xl border border-blue-200 bg-white p-4 shadow-xs dark:border-blue-800 dark:bg-slate-800"
+          className="animate-tab-enter rounded-2xl border border-[#F97316]/40 bg-white p-4 shadow-xs dark:border-[#FB923C]/40 dark:bg-[#1F1B18]"
         >
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="text-sm font-bold text-[#1C1917] dark:text-stone-100">
             {editingId ? 'Edit Target Finansial' : 'Tambah Target Finansial'}
           </h2>
 
           <div className="mt-3 space-y-3">
             <div>
-              <label htmlFor="target-name" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+              <label htmlFor="target-name" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
                 Nama Target
               </label>
               <input
@@ -230,17 +230,17 @@ export function TargetTab({
                   setFormError('');
                 }}
                 placeholder="Mis. Iuran Motor April"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-sm font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label htmlFor="target-amount" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                <label htmlFor="target-amount" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
                   Nominal (Rp)
                 </label>
                 <div className="relative mt-1">
-                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-semibold text-slate-400">
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-semibold text-[#78716C]">
                     Rp
                   </span>
                   <input
@@ -250,13 +250,13 @@ export function TargetTab({
                     value={formatInputRupiah(amount)}
                     onChange={(e) => setAmount(parseRupiahInput(e.target.value))}
                     placeholder="0"
-                    className="tabular-nums w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="tabular-nums w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] py-2 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="target-order" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                <label htmlFor="target-order" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
                   Urutan Prioritas
                 </label>
                 <input
@@ -266,13 +266,13 @@ export function TargetTab({
                   value={order === 0 ? '' : String(order)}
                   onChange={(e) => setOrder(parseRupiahInput(e.target.value))}
                   placeholder={String(targets.length + 1)}
-                  className="tabular-nums mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="tabular-nums mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="target-deadline" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+              <label htmlFor="target-deadline" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
                 Deadline / Keterangan Waktu
               </label>
               <input
@@ -281,7 +281,7 @@ export function TargetTab({
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
                 placeholder="Mis. Max 15 Apr / Fleksibel"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-sm text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
               />
             </div>
 
@@ -293,13 +293,13 @@ export function TargetTab({
               <button
                 type="button"
                 onClick={closeForm}
-                className="rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+                className="rounded-xl px-3.5 py-2 text-xs font-semibold text-[#78716C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-stone-300 dark:hover:bg-[#29231F]"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                className="rounded-xl bg-[#F97316] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#EA580C] active:scale-[0.98]"
               >
                 {editingId ? 'Simpan Perubahan' : 'Tambah Target'}
               </button>
@@ -311,11 +311,11 @@ export function TargetTab({
       {/* Waterfall List */}
       <section aria-label="Daftar Target Finansial" className="space-y-2.5">
         {waterfall.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-6 text-center dark:border-slate-700 dark:bg-slate-800/50">
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+          <div className="rounded-2xl border border-dashed border-[#E7D7C9] bg-white/70 p-6 text-center dark:border-[#332B26] dark:bg-[#1F1B18]/60">
+            <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
               Belum ada target finansial
             </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-xs text-[#78716C] dark:text-stone-400">
               Klik &ldquo;Target Baru&rdquo; untuk mulai menyusun daftar prioritas waterfall.
             </p>
           </div>
@@ -334,15 +334,15 @@ export function TargetTab({
                   status === 'SIAP BAYAR'
                     ? 'border-emerald-300 bg-emerald-50/40 dark:border-emerald-800 dark:bg-emerald-950/20'
                     : target.executed
-                      ? 'border-slate-200 bg-slate-50/80 dark:border-slate-700 dark:bg-slate-800/70'
-                      : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800'
+                      ? 'border-[#F3E8DE] bg-[#FFFBF7] dark:border-[#332B26] dark:bg-[#1A1614]'
+                      : 'border-[#F3E8DE] bg-white dark:border-[#332B26] dark:bg-[#1F1B18]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2.5">
                     {/* Priority + Up/Down controls */}
                     <div className="flex flex-col items-center">
-                      <span className="tabular-nums rounded-lg bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                      <span className="tabular-nums rounded-lg bg-[#FFF7ED] px-1.5 py-0.5 text-[11px] font-bold text-[#C2410C] dark:bg-[#2A2420] dark:text-[#FB923C]">
                         #{target.order}
                       </span>
                       <div className="mt-1 flex gap-0.5">
@@ -351,7 +351,7 @@ export function TargetTab({
                           disabled={idx === 0}
                           onClick={() => onMoveOrder(target.id, 'up')}
                           aria-label={`Naikkan urutan ${target.name}`}
-                          className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                          className="rounded p-0.5 text-[#78716C] transition hover:bg-[#FFF7ED] hover:text-[#1C1917] active:scale-[0.98] disabled:opacity-30 dark:text-stone-400 dark:hover:bg-[#29231F] dark:hover:text-stone-200"
                         >
                           <ChevronUpIcon className="h-3.5 w-3.5" />
                         </button>
@@ -360,7 +360,7 @@ export function TargetTab({
                           disabled={idx === waterfall.length - 1}
                           onClick={() => onMoveOrder(target.id, 'down')}
                           aria-label={`Turunkan urutan ${target.name}`}
-                          className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                          className="rounded p-0.5 text-[#78716C] transition hover:bg-[#FFF7ED] hover:text-[#1C1917] active:scale-[0.98] disabled:opacity-30 dark:text-stone-400 dark:hover:bg-[#29231F] dark:hover:text-stone-200"
                         >
                           <ChevronDownIcon className="h-3.5 w-3.5" />
                         </button>
@@ -371,13 +371,13 @@ export function TargetTab({
                       <h3
                         className={`text-sm font-bold leading-snug ${
                           target.executed
-                            ? 'text-slate-500 line-through dark:text-slate-400'
-                            : 'text-slate-900 dark:text-slate-100'
+                            ? 'text-[#78716C] line-through dark:text-stone-400'
+                            : 'text-[#1C1917] dark:text-stone-100'
                         }`}
                       >
                         {target.name}
                       </h3>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-xs text-[#78716C] dark:text-stone-400">
                         {target.deadline || 'Tanpa deadline'}
                         {target.executed && executedDateOnly
                           ? ` · Selesai ${formatIndonesianDate(executedDateOnly)}`
@@ -394,26 +394,26 @@ export function TargetTab({
                 {/* Progress & Amounts */}
                 <div className="mt-3">
                   <div className="flex items-baseline justify-between gap-2 text-xs">
-                    <span className="tabular-nums font-bold text-slate-900 dark:text-slate-100">
+                    <span className="tabular-nums font-bold text-[#1C1917] dark:text-stone-100">
                       {formatRupiah(allocated)}{' '}
-                      <span className="font-normal text-slate-500 dark:text-slate-400">
+                      <span className="font-normal text-[#78716C] dark:text-stone-400">
                         / {formatRupiah(target.amount)}
                       </span>
                     </span>
-                    <span className="tabular-nums font-semibold text-slate-600 dark:text-slate-300">
+                    <span className="tabular-nums font-semibold text-[#78716C] dark:text-stone-300">
                       {remaining > 0 ? `Kurang ${formatRupiah(remaining)}` : `${progressPercent}%`}
                     </span>
                   </div>
-                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#F3E8DE] dark:bg-[#2C2520]">
                     <div
-                      className={`h-full rounded-full transition-all ${meta.barClass}`}
+                      className={`h-full rounded-full transition-[width] duration-500 ease-out ${meta.barClass}`}
                       style={{ width: `${progressPercent}%` }}
                     />
                   </div>
                 </div>
 
                 {/* Actions: 1-click confirmed toggle + Edit/Delete */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-700">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#F3E8DE] pt-2.5 dark:border-[#332B26]">
                   <div className="flex items-center gap-1.5">
                     {isConfirmToggle ? (
                       <>
@@ -423,7 +423,7 @@ export function TargetTab({
                             onToggleExecuted(target.id);
                             setConfirmToggleId(null);
                           }}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-bold text-white ${
+                          className={`rounded-lg px-2.5 py-1 text-xs font-bold text-white transition active:scale-[0.98] ${
                             target.executed
                               ? 'bg-amber-600 hover:bg-amber-700'
                               : 'bg-emerald-600 hover:bg-emerald-700'
@@ -434,7 +434,7 @@ export function TargetTab({
                         <button
                           type="button"
                           onClick={() => setConfirmToggleId(null)}
-                          className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-700"
+                          className="rounded-lg px-2 py-1 text-xs font-semibold text-[#78716C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-stone-400 dark:hover:bg-[#29231F]"
                         >
                           Batal
                         </button>
@@ -446,12 +446,12 @@ export function TargetTab({
                           setConfirmToggleId(target.id);
                           setConfirmDeleteId(null);
                         }}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                        className={`rounded-lg px-2.5 py-1 text-xs font-bold transition active:scale-[0.98] ${
                           target.executed
-                            ? 'bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-200'
+                            ? 'bg-[#F3E8DE] text-[#1C1917] hover:bg-[#E7D7C9] dark:bg-[#2C2520] dark:text-stone-200'
                             : status === 'SIAP BAYAR'
                               ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                              : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-900/40 dark:text-blue-300'
+                              : 'bg-[#FFF7ED] text-[#EA580C] hover:bg-[#FFEDD5] dark:bg-orange-950/40 dark:text-[#FB923C]'
                         }`}
                       >
                         {target.executed ? 'Sudah ✓ (Ubah)' : 'Tandai Sudah'}
@@ -463,7 +463,7 @@ export function TargetTab({
                     <button
                       type="button"
                       onClick={() => openEditForm(target)}
-                      className="rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
+                      className="rounded-lg px-2 py-1 text-xs font-semibold text-[#F97316] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-[#FB923C] dark:hover:bg-orange-950/40"
                     >
                       Edit
                     </button>
@@ -476,14 +476,14 @@ export function TargetTab({
                             setConfirmDeleteId(null);
                             if (editingId === target.id) closeForm();
                           }}
-                          className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-red-700"
+                          className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-bold text-white transition hover:bg-red-700 active:scale-[0.98]"
                         >
                           Yakin Hapus?
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-700"
+                          className="rounded-lg px-2 py-1 text-xs font-semibold text-[#78716C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-stone-400 dark:hover:bg-[#29231F]"
                         >
                           Batal
                         </button>
@@ -495,7 +495,7 @@ export function TargetTab({
                           setConfirmDeleteId(target.id);
                           setConfirmToggleId(null);
                         }}
-                        className="rounded-lg px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                        className="rounded-lg px-2 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50 active:scale-[0.98] dark:text-red-400 dark:hover:bg-red-950/40"
                       >
                         Hapus
                       </button>

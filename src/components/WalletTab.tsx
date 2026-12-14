@@ -15,9 +15,9 @@ interface WalletTabProps {
 
 const GROUP_BAR_COLORS = [
   'bg-emerald-500',
-  'bg-blue-600',
-  'bg-amber-500',
-  'bg-slate-400',
+  'bg-[#F97316]',
+  'bg-amber-400',
+  'bg-stone-400',
 ] as const;
 
 function reconciliationStyles(status: ReconciliationStatus): {
@@ -75,21 +75,21 @@ export function WalletTab({
   return (
     <div className="space-y-4">
       {/* Total Net Worth Card */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-700 dark:bg-slate-800">
-        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+      <section className="rounded-2xl border border-[#F3E8DE] bg-white p-4 shadow-xs dark:border-[#332B26] dark:bg-[#1F1B18]">
+        <p className="text-xs font-medium text-[#78716C] dark:text-stone-400">
           Total Net Worth (Uang Riil)
         </p>
-        <p className="tabular-nums mt-0.5 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+        <p className="tabular-nums mt-0.5 text-2xl font-extrabold tracking-tight text-[#1C1917] dark:text-stone-100">
           {formatRupiah(reconciliation.totalRealMoney)}
         </p>
 
         {/* Stacked Distribution Bar */}
-        <div className="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+        <div className="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-[#F3E8DE] dark:bg-[#2C2520]">
           {reconciliation.groups.map((group, idx) =>
             group.sharePercent > 0 ? (
               <div
                 key={group.group}
-                className={`${GROUP_BAR_COLORS[idx % GROUP_BAR_COLORS.length]} h-full transition-all`}
+                className={`${GROUP_BAR_COLORS[idx % GROUP_BAR_COLORS.length]} h-full transition-[width] duration-500 ease-out`}
                 style={{ width: `${group.sharePercent}%` }}
                 title={`${group.group}: ${group.sharePercent}%`}
               />
@@ -101,13 +101,13 @@ export function WalletTab({
         <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-xs">
           {reconciliation.groups.map((group, idx) => (
             <div key={group.group} className="flex items-center justify-between gap-1.5">
-              <span className="flex items-center gap-1.5 truncate text-slate-600 dark:text-slate-300">
+              <span className="flex items-center gap-1.5 truncate text-[#78716C] dark:text-stone-300">
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${GROUP_BAR_COLORS[idx % GROUP_BAR_COLORS.length]}`}
                 />
                 <span className="truncate">{group.group}</span>
               </span>
-              <span className="tabular-nums shrink-0 font-bold text-slate-800 dark:text-slate-200">
+              <span className="tabular-nums shrink-0 font-bold text-[#1C1917] dark:text-stone-200">
                 {group.sharePercent}%
               </span>
             </div>
@@ -157,10 +157,10 @@ export function WalletTab({
       {/* 4 Kelompok Dompet Fungsional */}
       <section aria-label="Kelompok Dompet" className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="text-base font-bold text-[#1C1917] dark:text-stone-100">
             Kelompok Dompet ({reconciliation.groups.length})
           </h2>
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <span className="text-[11px] font-medium text-[#78716C] dark:text-stone-400">
             Otomatis tersimpan
           </span>
         </div>
@@ -172,18 +172,18 @@ export function WalletTab({
           return (
             <article
               key={group.group}
-              className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-2xl border border-[#F3E8DE] bg-white p-4 shadow-xs dark:border-[#332B26] dark:bg-[#1F1B18]"
             >
               {/* Group Header */}
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className={`h-2.5 w-2.5 rounded-full ${dotColor}`} />
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    <h3 className="text-sm font-bold text-[#1C1917] dark:text-stone-100">
                       {isMulti ? group.group : group.wallets[0].name}
                     </h3>
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-0.5 text-xs text-[#78716C] dark:text-stone-400">
                     {isMulti
                       ? group.wallets.map((w) => w.name).join(' + ')
                       : group.group}
@@ -191,19 +191,19 @@ export function WalletTab({
                 </div>
 
                 <div className="text-right">
-                  <p className="tabular-nums text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  <p className="tabular-nums text-sm font-extrabold text-[#1C1917] dark:text-stone-100">
                     {formatRupiah(group.balance)}
                   </p>
-                  <p className="tabular-nums text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                  <p className="tabular-nums text-[11px] font-bold text-[#F97316] dark:text-[#FB923C]">
                     {group.sharePercent}% porsi
                   </p>
                 </div>
               </div>
 
               {/* Group Progress Bar */}
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#F3E8DE] dark:bg-[#2C2520]">
                 <div
-                  className={`h-full rounded-full transition-all ${dotColor}`}
+                  className={`h-full rounded-full transition-[width] duration-500 ease-out ${dotColor}`}
                   style={{ width: `${group.sharePercent}%` }}
                 />
               </div>
@@ -217,7 +217,7 @@ export function WalletTab({
                       key={wallet.id}
                       className={
                         isMulti
-                          ? 'rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-slate-700 dark:bg-slate-900/50'
+                          ? 'rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] p-3 dark:border-[#332B26] dark:bg-[#161311]'
                           : ''
                       }
                     >
@@ -225,11 +225,11 @@ export function WalletTab({
                         <div className="mb-1.5 flex items-center justify-between text-xs">
                           <label
                             htmlFor={`wallet-balance-${wallet.id}`}
-                            className="font-bold text-slate-800 dark:text-slate-200"
+                            className="font-bold text-[#1C1917] dark:text-stone-200"
                           >
                             {wallet.name}
                           </label>
-                          <span className="tabular-nums font-semibold text-slate-500 dark:text-slate-400">
+                          <span className="tabular-nums font-semibold text-[#78716C] dark:text-stone-400">
                             {pct}% Net Worth
                           </span>
                         </div>
@@ -241,7 +241,7 @@ export function WalletTab({
                             Saldo {wallet.name}
                           </label>
                         )}
-                        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-semibold text-slate-400">
+                        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-semibold text-[#78716C]">
                           Rp
                         </span>
                         <input
@@ -255,7 +255,7 @@ export function WalletTab({
                             })
                           }
                           placeholder="0"
-                          className="tabular-nums w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-3 pl-9 text-sm font-bold text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="tabular-nums w-full rounded-xl border border-[#F3E8DE] bg-white py-2.5 pr-3 pl-9 text-sm font-bold text-[#1C1917] placeholder:text-[#78716C]/60 focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#141210] dark:text-stone-100 dark:focus:border-[#FB923C]"
                         />
                       </div>
 
@@ -267,10 +267,10 @@ export function WalletTab({
                           onUpdateWallet(wallet.id, { note: e.target.value })
                         }
                         placeholder="Catatan singkat (opsional)"
-                        className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="mt-2 w-full rounded-lg border border-[#F3E8DE] bg-white px-2.5 py-1.5 text-xs text-[#1C1917] placeholder:text-[#78716C]/60 focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#141210] dark:text-stone-200 dark:focus:border-[#FB923C]"
                       />
 
-                      <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                      <p className="mt-1.5 text-[11px] text-[#78716C]/80 dark:text-stone-500">
                         Update: {formatUpdatedAt(wallet.updatedAt)}
                       </p>
                     </div>

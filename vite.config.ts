@@ -12,11 +12,11 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
       manifest: {
-        name: 'Wahyu Atur Duit',
-        short_name: 'Atur Duit',
+        name: 'Wahyu Finansial',
+        short_name: 'Wahyu Finansial',
         description: 'Personal Finance PWA untuk pencatatan harian & target finansial',
-        theme_color: '#2563EB',
-        background_color: '#F8FAFC',
+        theme_color: '#F97316',
+        background_color: '#FFFBF7',
         display: 'standalone',
         lang: 'id',
         icons: [

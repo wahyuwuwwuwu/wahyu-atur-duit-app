@@ -19,6 +19,7 @@ import type {
 } from './types';
 import { calculateFinanceSummary } from './utils/finance';
 import { getTodayIsoDate } from './utils/journal';
+import { parseTabFromHash, tabToHash, type TabId } from './utils/navigation';
 import {
   formatLocalIsoTimestamp,
   loadAppDataWithStatus,
@@ -31,8 +32,6 @@ import {
   upsertTarget,
   type TargetInput,
 } from './utils/targets';
-
-type TabId = 'beranda' | 'jurnal' | 'target' | 'dompet';
 
 const TABS: readonly { id: TabId; label: string }[] = [
   { id: 'beranda', label: 'Beranda' },
@@ -59,7 +58,9 @@ export default function App() {
   const [data, setData] = useState<AppData>(initialLoad.data);
   const dataRef = useRef<AppData>(initialLoad.data);
   const [dataRevision, setDataRevision] = useState(0);
-  const [activeTab, setActiveTab] = useState<TabId>('beranda');
+  const [activeTab, setActiveTab] = useState<TabId>(() =>
+    typeof window !== 'undefined' ? parseTabFromHash(window.location.hash) : 'beranda',
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [today, setToday] = useState(() => getTodayIsoDate());
   const [storageWarning, setStorageWarning] = useState<string | null>(
@@ -71,8 +72,23 @@ export default function App() {
   const financeSummary = useMemo(() => calculateFinanceSummary(data), [data]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', data.settings.theme === 'dark');
+    const isDark = data.settings.theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#141210' : '#F97316');
+    }
   }, [data.settings.theme]);
+
+  useEffect(() => {
+    function handleHashChange() {
+      const next = parseTabFromHash(window.location.hash);
+      setActiveTab(next);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
 
   useEffect(() => {
     function syncToday() {
@@ -86,6 +102,16 @@ export default function App() {
       document.removeEventListener('visibilitychange', syncToday);
     };
   }, []);
+
+  function navigateTab(nextTab: TabId) {
+    const nextHash = tabToHash(nextTab);
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    } else {
+      setActiveTab(nextTab);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }
 
   function commitData(next: AppData): { ok: true } | { ok: false; error: string } {
     try {
@@ -196,23 +222,31 @@ export default function App() {
   const activeTabLabel = TABS.find((t) => t.id === activeTab)?.label ?? 'Beranda';
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-slate-50 shadow-sm dark:bg-slate-900">
+    <div className="min-h-screen bg-[#F5EFE9] text-[#1C1917] dark:bg-[#0D0B0A] dark:text-stone-100">
+      <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-[#FFFBF7] shadow-sm dark:bg-[#141210]">
         {/* Header */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
-          <div>
-            <h1 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-              Wahyu Atur Duit
-            </h1>
-            <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
-              {activeTabLabel}
-            </p>
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#F3E8DE] bg-white/95 px-4 py-3 backdrop-blur dark:border-[#2C2520] dark:bg-[#1F1B18]/95">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/favicon.svg"
+              alt=""
+              aria-hidden="true"
+              className="h-9 w-9 shrink-0 rounded-xl shadow-xs"
+            />
+            <div>
+              <h1 className="text-base font-extrabold tracking-tight text-[#1C1917] dark:text-stone-100">
+                Wahyu Finansial
+              </h1>
+              <p className="text-xs font-semibold text-[#F97316] dark:text-[#FB923C]">
+                {activeTabLabel}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
             aria-label="Pengaturan"
-            className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            className="rounded-xl border border-[#F3E8DE] bg-[#FFF7ED] p-2 text-[#78716C] transition hover:bg-[#FFEDD5] hover:text-[#1C1917] active:scale-[0.98] dark:border-[#332B26] dark:bg-[#29231F] dark:text-stone-300 dark:hover:bg-[#352D27]"
           >
             <SettingsIcon />
           </button>
@@ -227,57 +261,59 @@ export default function App() {
             <button
               type="button"
               onClick={() => setStorageWarning(null)}
-              className="shrink-0 font-bold underline"
+              className="shrink-0 font-bold underline active:scale-[0.98]"
             >
               Tutup
             </button>
           </div>
         )}
 
-        {/* Main Content */}
+        {/* Main Content with smooth tab enter transition */}
         <main className="flex-1 px-4 pt-4 pb-24">
-          {activeTab === 'beranda' && (
-            <DashboardTab
-              data={data}
-              summary={financeSummary}
-              today={today}
-              onNavigate={(tab) => setActiveTab(tab)}
-            />
-          )}
-          {activeTab === 'jurnal' && (
-            <JournalTab
-              key={dataRevision}
-              dailyTarget={data.settings.dailyTarget}
-              today={today}
-              dailyLogs={data.dailyLogs}
-              unexpectedExpenses={data.unexpectedExpenses}
-              onSaveDay={handleSaveDay}
-              onDeleteDay={handleDeleteDay}
-            />
-          )}
-          {activeTab === 'target' && (
-            <TargetTab
-              targets={data.targets}
-              summary={financeSummary}
-              onUpsertTarget={handleUpsertTarget}
-              onToggleExecuted={handleToggleTargetExecuted}
-              onMoveOrder={handleMoveTargetOrder}
-              onDeleteTarget={handleDeleteTarget}
-            />
-          )}
-          {activeTab === 'dompet' && (
-            <WalletTab
-              wallets={data.wallets}
-              availableBalance={financeSummary.availableBalance}
-              onUpdateWallet={handleUpdateWallet}
-            />
-          )}
+          <div key={activeTab} className="animate-tab-enter">
+            {activeTab === 'beranda' && (
+              <DashboardTab
+                data={data}
+                summary={financeSummary}
+                today={today}
+                onNavigate={navigateTab}
+              />
+            )}
+            {activeTab === 'jurnal' && (
+              <JournalTab
+                key={dataRevision}
+                dailyTarget={data.settings.dailyTarget}
+                today={today}
+                dailyLogs={data.dailyLogs}
+                unexpectedExpenses={data.unexpectedExpenses}
+                onSaveDay={handleSaveDay}
+                onDeleteDay={handleDeleteDay}
+              />
+            )}
+            {activeTab === 'target' && (
+              <TargetTab
+                targets={data.targets}
+                summary={financeSummary}
+                onUpsertTarget={handleUpsertTarget}
+                onToggleExecuted={handleToggleTargetExecuted}
+                onMoveOrder={handleMoveTargetOrder}
+                onDeleteTarget={handleDeleteTarget}
+              />
+            )}
+            {activeTab === 'dompet' && (
+              <WalletTab
+                wallets={data.wallets}
+                availableBalance={financeSummary.availableBalance}
+                onUpdateWallet={handleUpdateWallet}
+              />
+            )}
+          </div>
         </main>
 
         {/* Bottom Navigation Bar */}
         <nav
           aria-label="Navigasi utama"
-          className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
+          className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-[#F3E8DE] bg-white/95 backdrop-blur dark:border-[#2C2520] dark:bg-[#1F1B18]/95"
         >
           <ul className="grid grid-cols-4">
             {TABS.map((tab) => {
@@ -286,12 +322,12 @@ export default function App() {
                 <li key={tab.id}>
                   <button
                     type="button"
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => navigateTab(tab.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex w-full flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold transition ${
+                    className={`flex w-full flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold transition active:scale-[0.98] ${
                       active
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        ? 'text-[#F97316] dark:text-[#FB923C]'
+                        : 'text-[#78716C] hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
                     }`}
                   >
                     <TabIcon id={tab.id} />

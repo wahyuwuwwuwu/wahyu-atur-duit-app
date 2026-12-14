@@ -138,9 +138,9 @@ describe('validateAppData & JSON import/export', () => {
     }
   });
 
-  it('generates backup filename in wahyu-atur-duit-YYYY-MM-DD.json format', () => {
-    expect(getBackupFilename(new Date(2026, 0, 5))).toBe('wahyu-atur-duit-2026-01-05.json');
-    expect(getBackupFilename(new Date(2026, 11, 14))).toBe('wahyu-atur-duit-2026-12-14.json');
+  it('generates backup filename in wahyu-finansial-YYYY-MM-DD.json format', () => {
+    expect(getBackupFilename(new Date(2026, 0, 5))).toBe('wahyu-finansial-2026-01-05.json');
+    expect(getBackupFilename(new Date(2026, 11, 14))).toBe('wahyu-finansial-2026-12-14.json');
   });
 
   it('rejects malformed JSON, wrong schemaVersion, non-integers, invalid enums, invalid dates, and duplicate IDs', () => {

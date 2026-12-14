@@ -82,7 +82,7 @@ export function formatLocalIsoTimestamp(date: Date = new Date()): string {
 }
 
 export function getBackupFilename(date: Date = new Date()): string {
-  return `wahyu-atur-duit-${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}.json`;
+  return `wahyu-finansial-${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}.json`;
 }
 
 export function createDefaultAppData(now: Date = new Date()): AppData {
