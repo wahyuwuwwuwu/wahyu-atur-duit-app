@@ -21,6 +21,7 @@ import { calculateFinanceSummary } from './utils/finance';
 import { getTodayIsoDate } from './utils/journal';
 import { parseTabFromHash, tabToHash, type TabId } from './utils/navigation';
 import {
+  convertLegacyDayToTransactions,
   formatLocalIsoTimestamp,
   loadAppDataWithStatus,
   saveAppData,
@@ -154,8 +155,11 @@ export default function App() {
       const remainingExpenses = prev.unexpectedExpenses.filter(
         (item) => item.date !== log.date,
       );
+      const remainingTxs = prev.transactions.filter((tx) => tx.date !== log.date);
+      const nextDayTxs = convertLegacyDayToTransactions(log, expensesForDate, prev.wallets);
       return {
         ...prev,
+        transactions: [...remainingTxs, ...nextDayTxs],
         dailyLogs: [...remainingLogs, log],
         unexpectedExpenses: [...remainingExpenses, ...expensesForDate],
       };
@@ -165,6 +169,7 @@ export default function App() {
   function handleDeleteDay(date: string) {
     updateData((prev) => ({
       ...prev,
+      transactions: prev.transactions.filter((tx) => tx.date !== date),
       dailyLogs: prev.dailyLogs.filter((item) => item.date !== date),
       unexpectedExpenses: prev.unexpectedExpenses.filter((item) => item.date !== date),
     }));

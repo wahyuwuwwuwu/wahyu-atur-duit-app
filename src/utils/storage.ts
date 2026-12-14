@@ -1,15 +1,33 @@
+import {
+  cloneDefaultCategories,
+  LEGACY_UNEXPECTED_TO_CATEGORY_ID,
+} from '../data/seedCategories';
 import { cloneSeedTargets } from '../data/seedTargets';
 import {
+  CATEGORY_COLOR_PRESETS,
+  CATEGORY_ICON_KEYS,
+  CATEGORY_TYPES,
   DAY_STATUSES,
+  LEGACY_SCHEMA_VERSION,
   SCHEMA_VERSION,
+  TARGET_LAYOUTS,
   THEMES,
+  TRANSACTION_TYPES,
   UNEXPECTED_CATEGORIES,
   type AppData,
+  type AppDataV1,
   type AppSettings,
+  type Category,
+  type CategoryColorPreset,
+  type CategoryIconKey,
+  type CategoryType,
   type DailyLog,
   type DayStatus,
   type FinancialTarget,
+  type TargetLayout,
   type ThemeMode,
+  type Transaction,
+  type TransactionType,
   type UnexpectedCategory,
   type UnexpectedExpense,
   type ValidationResult,
@@ -24,6 +42,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyTarget: 120000,
   targetActiveDays: 72,
   theme: 'light',
+  targetLayout: '1-col',
+  merintisStartDate: '',
+  merintisTotalDays: 72,
 };
 
 export const DEFAULT_WALLETS: readonly Wallet[] = [
@@ -58,10 +79,21 @@ export const DEFAULT_WALLETS: readonly Wallet[] = [
 const DAY_STATUS_SET = new Set<string>(DAY_STATUSES);
 const UNEXPECTED_CATEGORY_SET = new Set<string>(UNEXPECTED_CATEGORIES);
 const THEME_SET = new Set<string>(THEMES);
+const TARGET_LAYOUT_SET = new Set<string>(TARGET_LAYOUTS);
+const TRANSACTION_TYPE_SET = new Set<string>(TRANSACTION_TYPES);
+const CATEGORY_TYPE_SET = new Set<string>(CATEGORY_TYPES);
+const CATEGORY_ICON_SET = new Set<string>(CATEGORY_ICON_KEYS);
+const CATEGORY_COLOR_SET = new Set<string>(CATEGORY_COLOR_PRESETS);
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_HHMM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
+}
+
+function formatLocalIsoDate(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
 export function formatLocalIsoTimestamp(date: Date = new Date()): string {
@@ -89,9 +121,14 @@ export function createDefaultAppData(now: Date = new Date()): AppData {
   return {
     schemaVersion: SCHEMA_VERSION,
     exportedAt: formatLocalIsoTimestamp(now),
-    settings: { ...DEFAULT_SETTINGS },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      merintisStartDate: formatLocalIsoDate(now),
+    },
     wallets: DEFAULT_WALLETS.map((wallet) => ({ ...wallet })),
     targets: cloneSeedTargets(),
+    categories: cloneDefaultCategories(),
+    transactions: [],
     dailyLogs: [],
     unexpectedExpenses: [],
   };
@@ -120,44 +157,22 @@ function isValidIsoDate(value: unknown): value is string {
   );
 }
 
+function isValidTimeHHMM(value: unknown): value is string {
+  return typeof value === 'string' && TIME_HHMM_RE.test(value);
+}
+
 function fail(error: string): ValidationResult<never> {
   return { ok: false, error };
 }
 
-export function validateAppData(raw: unknown): ValidationResult<AppData> {
-  if (!isRecord(raw)) {
-    return fail('Format root data harus berupa objek JSON.');
-  }
-
-  if (raw.schemaVersion !== SCHEMA_VERSION) {
-    return fail(`schemaVersion harus ${SCHEMA_VERSION}.`);
-  }
-
-  if (typeof raw.exportedAt !== 'string') {
-    return fail('Field exportedAt harus berupa string.');
-  }
-
-  if (!isRecord(raw.settings)) {
-    return fail('Field settings harus berupa objek.');
-  }
-  const { dailyTarget, targetActiveDays, theme } = raw.settings;
-  if (!isNonNegativeInt(dailyTarget)) {
-    return fail('settings.dailyTarget harus bilangan bulat >= 0.');
-  }
-  if (!isNonNegativeInt(targetActiveDays)) {
-    return fail('settings.targetActiveDays harus bilangan bulat >= 0.');
-  }
-  if (typeof theme !== 'string' || !THEME_SET.has(theme)) {
-    return fail('settings.theme harus "light" atau "dark".');
-  }
-
-  if (!Array.isArray(raw.wallets)) {
+function validateWallets(raw: unknown): ValidationResult<Wallet[]> {
+  if (!Array.isArray(raw)) {
     return fail('Field wallets harus berupa array.');
   }
   const walletIds = new Set<string>();
   const wallets: Wallet[] = [];
-  for (let i = 0; i < raw.wallets.length; i += 1) {
-    const item = raw.wallets[i];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
     if (!isRecord(item)) return fail(`wallets[${i}] harus berupa objek.`);
     if (!isNonEmptyString(item.id)) return fail(`wallets[${i}].id tidak boleh kosong.`);
     if (walletIds.has(item.id)) return fail(`wallets[${i}].id duplikat: "${item.id}".`);
@@ -178,14 +193,17 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
       updatedAt: item.updatedAt,
     });
   }
+  return { ok: true, data: wallets };
+}
 
-  if (!Array.isArray(raw.targets)) {
+function validateTargets(raw: unknown): ValidationResult<FinancialTarget[]> {
+  if (!Array.isArray(raw)) {
     return fail('Field targets harus berupa array.');
   }
   const targetIds = new Set<string>();
   const targets: FinancialTarget[] = [];
-  for (let i = 0; i < raw.targets.length; i += 1) {
-    const item = raw.targets[i];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
     if (!isRecord(item)) return fail(`targets[${i}] harus berupa objek.`);
     if (!isNonEmptyString(item.id)) return fail(`targets[${i}].id tidak boleh kosong.`);
     if (targetIds.has(item.id)) return fail(`targets[${i}].id duplikat: "${item.id}".`);
@@ -201,8 +219,11 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
     if (item.executedAt !== null && typeof item.executedAt !== 'string') {
       return fail(`targets[${i}].executedAt harus string atau null.`);
     }
+    if (item.imageDataUrl !== undefined && typeof item.imageDataUrl !== 'string') {
+      return fail(`targets[${i}].imageDataUrl harus string jika diisi.`);
+    }
     targetIds.add(item.id);
-    targets.push({
+    const target: FinancialTarget = {
       id: item.id,
       order: item.order,
       name: item.name,
@@ -210,17 +231,24 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
       amount: item.amount,
       executed: item.executed,
       executedAt: item.executedAt,
-    });
+    };
+    if (item.imageDataUrl !== undefined) {
+      target.imageDataUrl = item.imageDataUrl;
+    }
+    targets.push(target);
   }
+  return { ok: true, data: targets };
+}
 
-  if (!Array.isArray(raw.dailyLogs)) {
+function validateDailyLogs(raw: unknown): ValidationResult<DailyLog[]> {
+  if (!Array.isArray(raw)) {
     return fail('Field dailyLogs harus berupa array.');
   }
   const logIds = new Set<string>();
   const logDates = new Set<string>();
   const dailyLogs: DailyLog[] = [];
-  for (let i = 0; i < raw.dailyLogs.length; i += 1) {
-    const item = raw.dailyLogs[i];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
     if (!isRecord(item)) return fail(`dailyLogs[${i}] harus berupa objek.`);
     if (!isNonEmptyString(item.id)) return fail(`dailyLogs[${i}].id tidak boleh kosong.`);
     if (logIds.has(item.id)) return fail(`dailyLogs[${i}].id duplikat: "${item.id}".`);
@@ -259,14 +287,17 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
       note: item.note,
     });
   }
+  return { ok: true, data: dailyLogs };
+}
 
-  if (!Array.isArray(raw.unexpectedExpenses)) {
+function validateUnexpectedExpenses(raw: unknown): ValidationResult<UnexpectedExpense[]> {
+  if (!Array.isArray(raw)) {
     return fail('Field unexpectedExpenses harus berupa array.');
   }
   const expenseIds = new Set<string>();
   const unexpectedExpenses: UnexpectedExpense[] = [];
-  for (let i = 0; i < raw.unexpectedExpenses.length; i += 1) {
-    const item = raw.unexpectedExpenses[i];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
     if (!isRecord(item)) return fail(`unexpectedExpenses[${i}] harus berupa objek.`);
     if (!isNonEmptyString(item.id)) {
       return fail(`unexpectedExpenses[${i}].id tidak boleh kosong.`);
@@ -293,6 +324,376 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
       note: item.note,
     });
   }
+  return { ok: true, data: unexpectedExpenses };
+}
+
+function validateCategories(raw: unknown): ValidationResult<Category[]> {
+  if (!Array.isArray(raw)) {
+    return fail('Field categories harus berupa array.');
+  }
+  const catIds = new Set<string>();
+  const categories: Category[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!isRecord(item)) return fail(`categories[${i}] harus berupa objek.`);
+    if (!isNonEmptyString(item.id)) return fail(`categories[${i}].id tidak boleh kosong.`);
+    if (catIds.has(item.id)) return fail(`categories[${i}].id duplikat: "${item.id}".`);
+    if (!isNonEmptyString(item.name)) return fail(`categories[${i}].name tidak boleh kosong.`);
+    if (typeof item.type !== 'string' || !CATEGORY_TYPE_SET.has(item.type)) {
+      return fail(`categories[${i}].type harus "income" atau "expense".`);
+    }
+    if (typeof item.icon !== 'string' || !CATEGORY_ICON_SET.has(item.icon)) {
+      return fail(`categories[${i}].icon tidak valid.`);
+    }
+    if (typeof item.color !== 'string' || !CATEGORY_COLOR_SET.has(item.color)) {
+      return fail(`categories[${i}].color tidak valid.`);
+    }
+    catIds.add(item.id);
+    categories.push({
+      id: item.id,
+      name: item.name,
+      type: item.type as CategoryType,
+      icon: item.icon as CategoryIconKey,
+      color: item.color as CategoryColorPreset,
+    });
+  }
+  return { ok: true, data: categories };
+}
+
+function validateTransactions(raw: unknown): ValidationResult<Transaction[]> {
+  if (!Array.isArray(raw)) {
+    return fail('Field transactions harus berupa array.');
+  }
+  const txIds = new Set<string>();
+  const transactions: Transaction[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!isRecord(item)) return fail(`transactions[${i}] harus berupa objek.`);
+    if (!isNonEmptyString(item.id)) return fail(`transactions[${i}].id tidak boleh kosong.`);
+    if (txIds.has(item.id)) return fail(`transactions[${i}].id duplikat: "${item.id}".`);
+    if (typeof item.type !== 'string' || !TRANSACTION_TYPE_SET.has(item.type)) {
+      return fail(`transactions[${i}].type harus "income", "expense", atau "transfer".`);
+    }
+    if (!isNonNegativeInt(item.amount)) {
+      return fail(`transactions[${i}].amount harus bilangan bulat >= 0.`);
+    }
+    if (!isValidIsoDate(item.date)) {
+      return fail(`transactions[${i}].date harus tanggal valid YYYY-MM-DD.`);
+    }
+    if (!isValidTimeHHMM(item.time)) {
+      return fail(`transactions[${i}].time harus format HH:mm.`);
+    }
+    if (!isNonEmptyString(item.walletId)) {
+      return fail(`transactions[${i}].walletId tidak boleh kosong.`);
+    }
+    if (typeof item.note !== 'string') return fail(`transactions[${i}].note harus string.`);
+
+    const txType = item.type as TransactionType;
+    if (txType === 'transfer') {
+      if (typeof item.categoryId !== 'string') {
+        return fail(`transactions[${i}].categoryId harus string.`);
+      }
+      if (!isNonEmptyString(item.toWalletId)) {
+        return fail(`transactions[${i}].toWalletId wajib diisi untuk transfer.`);
+      }
+      if (item.toWalletId === item.walletId) {
+        return fail(`transactions[${i}].toWalletId tidak boleh sama dengan walletId.`);
+      }
+    } else {
+      if (!isNonEmptyString(item.categoryId)) {
+        return fail(`transactions[${i}].categoryId tidak boleh kosong.`);
+      }
+      if (item.toWalletId !== undefined) {
+        return fail(`transactions[${i}].toWalletId hanya boleh diisi untuk transfer.`);
+      }
+    }
+
+    if (
+      item.dayStatus !== undefined &&
+      (typeof item.dayStatus !== 'string' || !DAY_STATUS_SET.has(item.dayStatus))
+    ) {
+      return fail(`transactions[${i}].dayStatus tidak valid.`);
+    }
+
+    txIds.add(item.id);
+    const tx: Transaction = {
+      id: item.id,
+      type: txType,
+      amount: item.amount,
+      date: item.date,
+      time: item.time,
+      categoryId: item.categoryId,
+      walletId: item.walletId,
+      note: item.note,
+    };
+    if (txType === 'transfer') {
+      tx.toWalletId = item.toWalletId as string;
+    }
+    if (item.dayStatus !== undefined) {
+      tx.dayStatus = item.dayStatus as DayStatus;
+    }
+    transactions.push(tx);
+  }
+  return { ok: true, data: transactions };
+}
+
+function resolveDefaultWalletIds(wallets: readonly Wallet[]): {
+  shopeeWalletId: string;
+  cashWalletId: string;
+} {
+  const fallback = wallets[0]?.id ?? 'cash';
+  const shopeeWalletId = wallets.find((w) => w.id === 'shopeepay')?.id ?? fallback;
+  const cashWalletId = wallets.find((w) => w.id === 'cash')?.id ?? fallback;
+  return { shopeeWalletId, cashWalletId };
+}
+
+export function convertLegacyDayToTransactions(
+  log: DailyLog | null,
+  expensesForDate: readonly UnexpectedExpense[],
+  wallets: readonly Wallet[],
+): Transaction[] {
+  const { shopeeWalletId, cashWalletId } = resolveDefaultWalletIds(wallets);
+  const result: Transaction[] = [];
+
+  if (log) {
+    if (log.shopeeIncome > 0) {
+      result.push({
+        id: `tx-log-${log.id}-shopee`,
+        type: 'income',
+        amount: log.shopeeIncome,
+        date: log.date,
+        time: '18:00',
+        categoryId: 'cat-shopee',
+        walletId: shopeeWalletId,
+        note: log.note,
+        dayStatus: log.dayStatus,
+      });
+    }
+    if (log.extraIncome > 0) {
+      result.push({
+        id: `tx-log-${log.id}-extra`,
+        type: 'income',
+        amount: log.extraIncome,
+        date: log.date,
+        time: '18:00',
+        categoryId: 'cat-extra',
+        walletId: cashWalletId,
+        note: log.note,
+        dayStatus: log.dayStatus,
+      });
+    }
+    if (log.expenseOperational > 0) {
+      result.push({
+        id: `tx-log-${log.id}-ops`,
+        type: 'expense',
+        amount: log.expenseOperational,
+        date: log.date,
+        time: '18:00',
+        categoryId: 'cat-operational',
+        walletId: cashWalletId,
+        note: log.note,
+      });
+    }
+    if (log.expenseFood > 0) {
+      result.push({
+        id: `tx-log-${log.id}-food`,
+        type: 'expense',
+        amount: log.expenseFood,
+        date: log.date,
+        time: '18:00',
+        categoryId: 'cat-food',
+        walletId: cashWalletId,
+        note: log.note,
+      });
+    }
+  }
+
+  for (const exp of expensesForDate) {
+    if (exp.amount > 0) {
+      result.push({
+        id: `tx-exp-${exp.id}`,
+        type: 'expense',
+        amount: exp.amount,
+        date: exp.date,
+        time: '18:00',
+        categoryId: LEGACY_UNEXPECTED_TO_CATEGORY_ID[exp.category] ?? 'cat-other',
+        walletId: cashWalletId,
+        note: exp.note,
+      });
+    }
+  }
+
+  return result;
+}
+
+export function migrateV1ToV2(v1: AppDataV1): AppData {
+  // IMPORTANT: Preserve real wallet balances from v1 verbatim — NEVER re-apply migrated transactions.
+  const wallets = v1.wallets.map((wallet) => ({ ...wallet }));
+  const targets = v1.targets.map((target) => ({ ...target }));
+
+  const expByDate = new Map<string, UnexpectedExpense[]>();
+  for (const exp of v1.unexpectedExpenses) {
+    const list = expByDate.get(exp.date);
+    if (list) list.push(exp);
+    else expByDate.set(exp.date, [exp]);
+  }
+
+  const transactions: Transaction[] = [];
+  const handledDates = new Set<string>();
+  const allDates: string[] = [];
+
+  for (const log of v1.dailyLogs) {
+    handledDates.add(log.date);
+    allDates.push(log.date);
+    const dayExps = expByDate.get(log.date) ?? [];
+    transactions.push(...convertLegacyDayToTransactions(log, dayExps, wallets));
+  }
+
+  for (const [date, dayExps] of expByDate.entries()) {
+    if (handledDates.has(date)) continue;
+    allDates.push(date);
+    transactions.push(...convertLegacyDayToTransactions(null, dayExps, wallets));
+  }
+
+  allDates.sort((a, b) => a.localeCompare(b));
+  const exportedDateCandidate = v1.exportedAt.slice(0, 10);
+  const merintisStartDate =
+    allDates[0] ?? (isValidIsoDate(exportedDateCandidate) ? exportedDateCandidate : '');
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: v1.exportedAt,
+    settings: {
+      dailyTarget: v1.settings.dailyTarget,
+      targetActiveDays: v1.settings.targetActiveDays,
+      theme: v1.settings.theme,
+      targetLayout: '1-col',
+      merintisStartDate,
+      merintisTotalDays:
+        v1.settings.targetActiveDays > 0
+          ? v1.settings.targetActiveDays
+          : DEFAULT_SETTINGS.merintisTotalDays,
+    },
+    wallets,
+    targets,
+    categories: cloneDefaultCategories(),
+    transactions,
+    dailyLogs: v1.dailyLogs.map((l) => ({ ...l })),
+    unexpectedExpenses: v1.unexpectedExpenses.map((e) => ({ ...e })),
+  };
+}
+
+function validateV1AppData(raw: Record<string, unknown>): ValidationResult<AppDataV1> {
+  if (typeof raw.exportedAt !== 'string') {
+    return fail('Field exportedAt harus berupa string.');
+  }
+
+  if (!isRecord(raw.settings)) {
+    return fail('Field settings harus berupa objek.');
+  }
+  const { dailyTarget, targetActiveDays, theme } = raw.settings;
+  if (!isNonNegativeInt(dailyTarget)) {
+    return fail('settings.dailyTarget harus bilangan bulat >= 0.');
+  }
+  if (!isNonNegativeInt(targetActiveDays)) {
+    return fail('settings.targetActiveDays harus bilangan bulat >= 0.');
+  }
+  if (typeof theme !== 'string' || !THEME_SET.has(theme)) {
+    return fail('settings.theme harus "light" atau "dark".');
+  }
+
+  const walletsRes = validateWallets(raw.wallets);
+  if (!walletsRes.ok) return walletsRes;
+
+  const targetsRes = validateTargets(raw.targets);
+  if (!targetsRes.ok) return targetsRes;
+
+  const logsRes = validateDailyLogs(raw.dailyLogs);
+  if (!logsRes.ok) return logsRes;
+
+  const expRes = validateUnexpectedExpenses(raw.unexpectedExpenses);
+  if (!expRes.ok) return expRes;
+
+  return {
+    ok: true,
+    data: {
+      schemaVersion: LEGACY_SCHEMA_VERSION,
+      exportedAt: raw.exportedAt,
+      settings: {
+        dailyTarget,
+        targetActiveDays,
+        theme: theme as ThemeMode,
+      },
+      wallets: walletsRes.data,
+      targets: targetsRes.data,
+      dailyLogs: logsRes.data,
+      unexpectedExpenses: expRes.data,
+    },
+  };
+}
+
+function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppData> {
+  if (typeof raw.exportedAt !== 'string') {
+    return fail('Field exportedAt harus berupa string.');
+  }
+
+  if (!isRecord(raw.settings)) {
+    return fail('Field settings harus berupa objek.');
+  }
+  const {
+    dailyTarget,
+    targetActiveDays,
+    theme,
+    targetLayout,
+    merintisStartDate,
+    merintisTotalDays,
+  } = raw.settings;
+
+  if (!isNonNegativeInt(dailyTarget)) {
+    return fail('settings.dailyTarget harus bilangan bulat >= 0.');
+  }
+  if (!isNonNegativeInt(targetActiveDays)) {
+    return fail('settings.targetActiveDays harus bilangan bulat >= 0.');
+  }
+  if (typeof theme !== 'string' || !THEME_SET.has(theme)) {
+    return fail('settings.theme harus "light" atau "dark".');
+  }
+  if (typeof targetLayout !== 'string' || !TARGET_LAYOUT_SET.has(targetLayout)) {
+    return fail('settings.targetLayout harus "1-col" atau "2-col".');
+  }
+  if (
+    typeof merintisStartDate !== 'string' ||
+    (merintisStartDate !== '' && !isValidIsoDate(merintisStartDate))
+  ) {
+    return fail('settings.merintisStartDate harus kosong atau tanggal valid YYYY-MM-DD.');
+  }
+  if (!isNonNegativeInt(merintisTotalDays)) {
+    return fail('settings.merintisTotalDays harus bilangan bulat >= 0.');
+  }
+
+  const walletsRes = validateWallets(raw.wallets);
+  if (!walletsRes.ok) return walletsRes;
+
+  const targetsRes = validateTargets(raw.targets);
+  if (!targetsRes.ok) return targetsRes;
+
+  const categoriesRes = validateCategories(raw.categories);
+  if (!categoriesRes.ok) return categoriesRes;
+
+  const txRes = validateTransactions(raw.transactions);
+  if (!txRes.ok) return txRes;
+
+  const logsRes =
+    raw.dailyLogs === undefined
+      ? ({ ok: true, data: [] } as ValidationResult<DailyLog[]>)
+      : validateDailyLogs(raw.dailyLogs);
+  if (!logsRes.ok) return logsRes;
+
+  const expRes =
+    raw.unexpectedExpenses === undefined
+      ? ({ ok: true, data: [] } as ValidationResult<UnexpectedExpense[]>)
+      : validateUnexpectedExpenses(raw.unexpectedExpenses);
+  if (!expRes.ok) return expRes;
 
   return {
     ok: true,
@@ -303,13 +704,36 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
         dailyTarget,
         targetActiveDays,
         theme: theme as ThemeMode,
+        targetLayout: targetLayout as TargetLayout,
+        merintisStartDate,
+        merintisTotalDays,
       },
-      wallets,
-      targets,
-      dailyLogs,
-      unexpectedExpenses,
+      wallets: walletsRes.data,
+      targets: targetsRes.data,
+      categories: categoriesRes.data,
+      transactions: txRes.data,
+      dailyLogs: logsRes.data,
+      unexpectedExpenses: expRes.data,
     },
   };
+}
+
+export function validateAppData(raw: unknown): ValidationResult<AppData> {
+  if (!isRecord(raw)) {
+    return fail('Format root data harus berupa objek JSON.');
+  }
+
+  if (raw.schemaVersion === LEGACY_SCHEMA_VERSION) {
+    const v1Res = validateV1AppData(raw);
+    if (!v1Res.ok) return v1Res;
+    return { ok: true, data: migrateV1ToV2(v1Res.data) };
+  }
+
+  if (raw.schemaVersion === SCHEMA_VERSION) {
+    return validateV2AppData(raw);
+  }
+
+  return fail(`schemaVersion harus ${LEGACY_SCHEMA_VERSION} atau ${SCHEMA_VERSION}.`);
 }
 
 function resolveStorage(storage?: Storage): Storage | null {
@@ -320,23 +744,61 @@ function resolveStorage(storage?: Storage): Storage | null {
 export interface LoadAppDataResult {
   data: AppData;
   recoveredFromCorruption: boolean;
+  migratedFromV1: boolean;
 }
 
 export function loadAppDataWithStatus(storage?: Storage): LoadAppDataResult {
   const store = resolveStorage(storage);
-  if (!store) return { data: createDefaultAppData(), recoveredFromCorruption: false };
+  if (!store) {
+    return {
+      data: createDefaultAppData(),
+      recoveredFromCorruption: false,
+      migratedFromV1: false,
+    };
+  }
 
   let rawText: string | null = null;
   try {
     rawText = store.getItem(STORAGE_KEY);
   } catch {
-    return { data: createDefaultAppData(), recoveredFromCorruption: false };
+    return {
+      data: createDefaultAppData(),
+      recoveredFromCorruption: false,
+      migratedFromV1: false,
+    };
   }
-  if (!rawText) return { data: createDefaultAppData(), recoveredFromCorruption: false };
+  if (!rawText) {
+    return {
+      data: createDefaultAppData(),
+      recoveredFromCorruption: false,
+      migratedFromV1: false,
+    };
+  }
 
-  const parsed = parseAndValidateImportJson(rawText);
-  if (parsed.ok) {
-    return { data: parsed.data, recoveredFromCorruption: false };
+  let rawParsed: unknown;
+  try {
+    rawParsed = JSON.parse(rawText);
+  } catch {
+    try {
+      store.setItem(CORRUPTED_BACKUP_KEY, rawText);
+    } catch {
+      // Ignore secondary quota/storage failure
+    }
+    return {
+      data: createDefaultAppData(),
+      recoveredFromCorruption: true,
+      migratedFromV1: false,
+    };
+  }
+
+  const wasV1 = isRecord(rawParsed) && rawParsed.schemaVersion === LEGACY_SCHEMA_VERSION;
+  const validated = validateAppData(rawParsed);
+  if (validated.ok) {
+    return {
+      data: validated.data,
+      recoveredFromCorruption: false,
+      migratedFromV1: wasV1,
+    };
   }
 
   // Preserve raw corrupted payload before any future save overwrites STORAGE_KEY
@@ -345,7 +807,11 @@ export function loadAppDataWithStatus(storage?: Storage): LoadAppDataResult {
   } catch {
     // Ignore secondary quota/storage failure
   }
-  return { data: createDefaultAppData(), recoveredFromCorruption: true };
+  return {
+    data: createDefaultAppData(),
+    recoveredFromCorruption: true,
+    migratedFromV1: false,
+  };
 }
 
 export function loadAppData(storage?: Storage): AppData {
@@ -407,6 +873,49 @@ function escapeCsvCell(value: string | number): string {
     return `"${text.replace(/"/g, '""')}"`;
   }
   return text;
+}
+
+export function exportTransactionsToCsv(
+  transactions: readonly Transaction[],
+  categories: readonly Category[],
+  wallets: readonly Wallet[],
+): string {
+  const catName = new Map(categories.map((c) => [c.id, c.name]));
+  const walletName = new Map(wallets.map((w) => [w.id, w.name]));
+
+  const header = [
+    'Tanggal',
+    'Jam',
+    'Tipe',
+    'Nominal',
+    'Kategori',
+    'Dompet',
+    'Dompet Tujuan',
+    'Status Hari',
+    'Catatan',
+  ];
+
+  const sorted = [...transactions].sort((a, b) =>
+    `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`),
+  );
+
+  const rows = sorted.map((tx) =>
+    [
+      tx.date,
+      tx.time,
+      tx.type,
+      tx.amount,
+      tx.type === 'transfer' ? 'Transfer' : (catName.get(tx.categoryId) ?? tx.categoryId),
+      walletName.get(tx.walletId) ?? tx.walletId,
+      tx.toWalletId ? (walletName.get(tx.toWalletId) ?? tx.toWalletId) : '',
+      tx.dayStatus ?? '',
+      tx.note,
+    ]
+      .map(escapeCsvCell)
+      .join(','),
+  );
+
+  return [header.map(escapeCsvCell).join(','), ...rows].join('\n');
 }
 
 export function exportDailyLogsToCsv(

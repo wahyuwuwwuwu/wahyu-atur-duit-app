@@ -101,8 +101,9 @@ export function DashboardTab({ data, summary, today, onNavigate }: DashboardTabP
         data.unexpectedExpenses,
         trendDays,
         today,
+        data.transactions,
       ),
-    [data.dailyLogs, data.unexpectedExpenses, trendDays, today],
+    [data.dailyLogs, data.unexpectedExpenses, data.transactions, trendDays, today],
   );
 
   const trendStats = useMemo(() => {

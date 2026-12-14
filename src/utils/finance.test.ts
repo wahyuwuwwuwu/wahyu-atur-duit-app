@@ -1,12 +1,28 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_CATEGORIES } from '../data/seedCategories';
 import { cloneSeedTargets, SEED_TARGETS } from '../data/seedTargets';
-import type { DailyLog, FinancialTarget, UnexpectedExpense, Wallet } from '../types';
 import {
+  CATEGORY_ICON_KEYS,
+  type DailyLog,
+  type FinancialTarget,
+  type Transaction,
+  type UnexpectedExpense,
+  type Wallet,
+} from '../types';
+import {
+  addTransactionWithWalletSync,
+  adjustWalletBalance,
+  applyTransactionToWallets,
   calculateDailyLogSummary,
   calculateFinanceSummary,
+  calculateMerintisProgress,
   calculateTargetWaterfall,
+  calculateTransactionSummary,
   calculateWalletReconciliation,
+  deleteTransactionWithWalletSync,
   formatRupiah,
+  revertTransactionFromWallets,
+  updateTransactionWithWalletSync,
 } from './finance';
 
 function makeLog(overrides: Partial<DailyLog> = {}): DailyLog {
@@ -350,5 +366,169 @@ describe('calculateWalletReconciliation', () => {
     for (const g of rec.groups) {
       expect(g.sharePercent).toBe(0);
     }
+  });
+});
+
+describe('v2 categories, transactions, wallet sync & merintis progress', () => {
+  it('provides 24+ built-in SVG icon keys and 9 unique default categories', () => {
+    expect(CATEGORY_ICON_KEYS.length).toBeGreaterThanOrEqual(24);
+    expect(DEFAULT_CATEGORIES).toHaveLength(9);
+    expect(new Set(DEFAULT_CATEGORIES.map((c) => c.id)).size).toBe(9);
+  });
+
+  it('summarizes transactions and excludes transfers from income/expense/net', () => {
+    const txs: Transaction[] = [
+      { id: 'tx1', type: 'income', amount: 150000, date: '2026-12-14', time: '18:00', categoryId: 'cat-shopee', walletId: 'shopeepay', note: '', dayStatus: 'Narik' },
+      { id: 'tx2', type: 'income', amount: 30000, date: '2026-12-14', time: '19:00', categoryId: 'cat-extra', walletId: 'cash', note: '', dayStatus: 'Narik' },
+      { id: 'tx3', type: 'expense', amount: 20000, date: '2026-12-14', time: '12:00', categoryId: 'cat-operational', walletId: 'cash', note: '' },
+      { id: 'tx4', type: 'expense', amount: 25000, date: '2026-12-14', time: '15:00', categoryId: 'cat-service', walletId: 'cash', note: 'Tambal ban' },
+      { id: 'tx5', type: 'transfer', amount: 100000, date: '2026-12-14', time: '20:00', categoryId: '', walletId: 'shopeepay', toWalletId: 'jago', note: 'Sisihkan' },
+    ];
+
+    const txSummary = calculateTransactionSummary(txs);
+    expect(txSummary.totalIncome).toBe(180000);
+    expect(txSummary.totalExpense).toBe(45000);
+    expect(txSummary.totalTransfer).toBe(100000);
+    expect(txSummary.netFlow).toBe(135000);
+    expect(txSummary.routineExpense).toBe(20000);
+    expect(txSummary.unexpectedExpense).toBe(25000);
+    expect(txSummary.byCategory['cat-shopee']).toBe(150000);
+
+    const fin = calculateFinanceSummary({
+      settings: { dailyTarget: 120000 },
+      targets: [makeTarget({ amount: 50000, executed: true, executedAt: '2026-12-14' })],
+      transactions: txs,
+      // Legacy logs present alongside migrated transactions MUST NOT double-count
+      dailyLogs: [makeLog({ shopeeIncome: 150000, expenseOperational: 20000, expenseFood: 0 })],
+      unexpectedExpenses: [{ id: 'e1', date: '2026-12-14', category: 'Servis / Ban Bocor', amount: 25000, note: '' }],
+    });
+
+    expect(fin.totalNetCollected).toBe(135000);
+    expect(fin.availableBalance).toBe(85000);
+    expect(fin.activeWorkDays).toBe(1);
+  });
+
+  it('applies, updates, reverts, and deletes transactions on wallet balances accurately', () => {
+    const wallets: Wallet[] = [
+      { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 500000, note: '', updatedAt: '' },
+      { id: 'shopeepay', name: 'ShopeePay', group: 'Operasional & Transit', balance: 100000, note: '', updatedAt: '' },
+      { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 50000, note: '', updatedAt: '' },
+    ];
+    const ts = '2026-12-14T19:30:00+07:00';
+
+    const incomeTx: Transaction = {
+      id: 'tx-inc',
+      type: 'income',
+      amount: 150000,
+      date: '2026-12-14',
+      time: '18:00',
+      categoryId: 'cat-shopee',
+      walletId: 'shopeepay',
+      note: '',
+    };
+    const afterInc = addTransactionWithWalletSync({ transactions: [], wallets }, incomeTx, ts);
+    expect(afterInc.wallets.find((w) => w.id === 'shopeepay')?.balance).toBe(250000);
+
+    const transferTx: Transaction = {
+      id: 'tx-trf',
+      type: 'transfer',
+      amount: 200000,
+      date: '2026-12-14',
+      time: '19:00',
+      categoryId: '',
+      walletId: 'shopeepay',
+      toWalletId: 'jago',
+      note: '',
+    };
+    const afterTrf = addTransactionWithWalletSync(afterInc, transferTx, ts);
+    expect(afterTrf.wallets.find((w) => w.id === 'shopeepay')?.balance).toBe(50000);
+    expect(afterTrf.wallets.find((w) => w.id === 'jago')?.balance).toBe(700000);
+
+    // Update transfer amount from 200k to 150k
+    const afterEdit = updateTransactionWithWalletSync(
+      afterTrf,
+      'tx-trf',
+      { ...transferTx, amount: 150000 },
+      ts,
+    );
+    expect(afterEdit.wallets.find((w) => w.id === 'shopeepay')?.balance).toBe(100000);
+    expect(afterEdit.wallets.find((w) => w.id === 'jago')?.balance).toBe(650000);
+
+    // Delete income transaction reverts shopeepay (100k - 150k clamps to 0, never negative)
+    const afterDel = deleteTransactionWithWalletSync(afterEdit, 'tx-inc', ts);
+    expect(afterDel.wallets.find((w) => w.id === 'shopeepay')?.balance).toBe(0);
+    expect(afterDel.transactions).toHaveLength(1);
+
+    // Direct apply/revert expense
+    const expTx: Transaction = {
+      id: 'tx-exp',
+      type: 'expense',
+      amount: 20000,
+      date: '2026-12-14',
+      time: '12:00',
+      categoryId: 'cat-food',
+      walletId: 'cash',
+      note: '',
+    };
+    const wAfterExp = applyTransactionToWallets(wallets, expTx, ts);
+    expect(wAfterExp.find((w) => w.id === 'cash')?.balance).toBe(30000);
+    const wReverted = revertTransactionFromWallets(wAfterExp, expTx, ts);
+    expect(wReverted.find((w) => w.id === 'cash')?.balance).toBe(50000);
+  });
+
+  it('adjusts real wallet balance manually and computes signed diff', () => {
+    const wallets: Wallet[] = [
+      { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 100000, note: '', updatedAt: '' },
+    ];
+    const shortage = adjustWalletBalance(wallets, 'cash', 85000, '2026-12-14T20:00:00+07:00', 'Cek fisik');
+    expect(shortage.diff).toBe(-15000);
+    expect(shortage.wallets[0].balance).toBe(85000);
+    expect(shortage.wallets[0].note).toBe('Cek fisik');
+
+    const surplus = adjustWalletBalance(shortage.wallets, 'cash', 120000, '2026-12-14T21:00:00+07:00');
+    expect(surplus.diff).toBe(35000);
+    expect(surplus.wallets[0].balance).toBe(120000);
+  });
+
+  it('calculates merintis phase progress accurately across dates and edge cases', () => {
+    const day1 = calculateMerintisProgress({
+      startDate: '2026-12-14',
+      totalDays: 72,
+      today: '2026-12-14',
+      activeWorkDays: 1,
+    });
+    expect(day1.elapsedDays).toBe(1);
+    expect(day1.remainingDays).toBe(71);
+    expect(day1.calendarRemainingDays).toBe(71);
+    expect(day1.progressPercent).toBe(1);
+    expect(day1.isCompleted).toBe(false);
+
+    const mid = calculateMerintisProgress({
+      startDate: '2026-12-14',
+      totalDays: 72,
+      today: '2027-01-18', // 36 days inclusive
+      activeWorkDays: 36,
+    });
+    expect(mid.elapsedDays).toBe(36);
+    expect(mid.progressPercent).toBe(50);
+    expect(mid.calendarProgressPercent).toBe(50);
+
+    const future = calculateMerintisProgress({
+      startDate: '2027-01-01',
+      totalDays: 72,
+      today: '2026-12-14',
+      activeWorkDays: 0,
+    });
+    expect(future.elapsedDays).toBe(0);
+
+    const done = calculateMerintisProgress({
+      startDate: '2026-12-14',
+      totalDays: 72,
+      today: '2027-03-10',
+      activeWorkDays: 72,
+    });
+    expect(done.isCompleted).toBe(true);
+    expect(done.remainingDays).toBe(0);
+    expect(done.progressPercent).toBe(100);
   });
 });

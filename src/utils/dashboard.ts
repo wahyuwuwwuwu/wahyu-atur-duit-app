@@ -1,6 +1,7 @@
 import type {
   DailyLog,
   TargetWaterfallItem,
+  Transaction,
   UnexpectedExpense,
 } from '../types';
 
@@ -27,20 +28,31 @@ export function buildDailyTrendSeries(
   unexpectedExpenses: readonly UnexpectedExpense[],
   days: number,
   endDateIso: string,
+  transactions?: readonly Transaction[],
 ): DailyTrendPoint[] {
   const count = Math.max(1, Math.trunc(days));
   const incomeByDate = new Map<string, number>();
   const expenseByDate = new Map<string, number>();
 
-  for (const log of dailyLogs) {
-    const gross = log.shopeeIncome + log.extraIncome;
-    const routine = log.expenseOperational + log.expenseFood;
-    incomeByDate.set(log.date, (incomeByDate.get(log.date) ?? 0) + gross);
-    expenseByDate.set(log.date, (expenseByDate.get(log.date) ?? 0) + routine);
-  }
+  if (transactions && transactions.length > 0) {
+    for (const tx of transactions) {
+      if (tx.type === 'income') {
+        incomeByDate.set(tx.date, (incomeByDate.get(tx.date) ?? 0) + tx.amount);
+      } else if (tx.type === 'expense') {
+        expenseByDate.set(tx.date, (expenseByDate.get(tx.date) ?? 0) + tx.amount);
+      }
+    }
+  } else {
+    for (const log of dailyLogs) {
+      const gross = log.shopeeIncome + log.extraIncome;
+      const routine = log.expenseOperational + log.expenseFood;
+      incomeByDate.set(log.date, (incomeByDate.get(log.date) ?? 0) + gross);
+      expenseByDate.set(log.date, (expenseByDate.get(log.date) ?? 0) + routine);
+    }
 
-  for (const exp of unexpectedExpenses) {
-    expenseByDate.set(exp.date, (expenseByDate.get(exp.date) ?? 0) + exp.amount);
+    for (const exp of unexpectedExpenses) {
+      expenseByDate.set(exp.date, (expenseByDate.get(exp.date) ?? 0) + exp.amount);
+    }
   }
 
   const points: DailyTrendPoint[] = [];

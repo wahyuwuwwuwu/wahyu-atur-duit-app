@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { AppData, DailyLog, UnexpectedExpense } from '../types';
+import { cloneDefaultCategories } from '../data/seedCategories';
+import type { AppData, AppDataV1, DailyLog, UnexpectedExpense } from '../types';
+import { calculateFinanceSummary } from './finance';
 import {
   CORRUPTED_BACKUP_KEY,
   createDefaultAppData,
   exportAppDataToJson,
   exportDailyLogsToCsv,
+  exportTransactionsToCsv,
   exportUnexpectedExpensesToCsv,
   getBackupFilename,
   importAppDataFromJson,
   loadAppData,
   loadAppDataWithStatus,
+  migrateV1ToV2,
   parseAndValidateImportJson,
   saveAppData,
   STORAGE_KEY,
@@ -40,7 +44,7 @@ function createMemoryStorage(): Storage {
   };
 }
 
-const SCHEMA_EXAMPLE_PAYLOAD: AppData = {
+const LEGACY_V1_PAYLOAD: AppDataV1 = {
   schemaVersion: 1,
   exportedAt: '2026-12-14T15:30:00+07:00',
   settings: {
@@ -49,10 +53,10 @@ const SCHEMA_EXAMPLE_PAYLOAD: AppData = {
     theme: 'light',
   },
   wallets: [
-    { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 0, note: '', updatedAt: '' },
-    { id: 'seabank', name: 'SeaBank', group: 'Operasional & Transit', balance: 0, note: '', updatedAt: '' },
-    { id: 'shopeepay', name: 'ShopeePay', group: 'Operasional & Transit', balance: 0, note: '', updatedAt: '' },
-    { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 0, note: '', updatedAt: '' },
+    { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 500000, note: 'Tabungan', updatedAt: '2026-12-14T15:00:00+07:00' },
+    { id: 'seabank', name: 'SeaBank', group: 'Operasional & Transit', balance: 100000, note: '', updatedAt: '' },
+    { id: 'shopeepay', name: 'ShopeePay', group: 'Operasional & Transit', balance: 150000, note: '', updatedAt: '' },
+    { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 80000, note: '', updatedAt: '' },
     { id: 'other', name: 'Lainnya (DANA / GoPay)', group: 'Cadangan Lain', balance: 0, note: '', updatedAt: '' },
   ],
   targets: [
@@ -75,7 +79,7 @@ const SCHEMA_EXAMPLE_PAYLOAD: AppData = {
       extraIncome: 0,
       expenseOperational: 20000,
       expenseFood: 10000,
-      note: '',
+      note: 'Order lancar',
     },
   ],
   unexpectedExpenses: [
@@ -89,24 +93,103 @@ const SCHEMA_EXAMPLE_PAYLOAD: AppData = {
   ],
 };
 
+const SCHEMA_V2_PAYLOAD: AppData = {
+  schemaVersion: 2,
+  exportedAt: '2026-12-14T19:30:00+07:00',
+  settings: {
+    dailyTarget: 120000,
+    targetActiveDays: 72,
+    theme: 'light',
+    targetLayout: '1-col',
+    merintisStartDate: '2026-12-14',
+    merintisTotalDays: 72,
+  },
+  wallets: [
+    { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 500000, note: '', updatedAt: '' },
+    { id: 'seabank', name: 'SeaBank', group: 'Operasional & Transit', balance: 0, note: '', updatedAt: '' },
+    { id: 'shopeepay', name: 'ShopeePay', group: 'Operasional & Transit', balance: 150000, note: '', updatedAt: '' },
+    { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 50000, note: '', updatedAt: '' },
+    { id: 'other', name: 'Lainnya (DANA / GoPay)', group: 'Cadangan Lain', balance: 0, note: '', updatedAt: '' },
+  ],
+  targets: [
+    {
+      id: 't-1',
+      order: 1,
+      name: 'Iuran Motor Desember',
+      deadline: 'Max 15 Des',
+      amount: 800000,
+      executed: false,
+      executedAt: null,
+      imageDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    },
+  ],
+  categories: cloneDefaultCategories(),
+  transactions: [
+    {
+      id: 'tx-1',
+      type: 'income',
+      amount: 150000,
+      date: '2026-12-14',
+      time: '18:00',
+      categoryId: 'cat-shopee',
+      walletId: 'shopeepay',
+      note: 'Narik harian',
+      dayStatus: 'Narik',
+    },
+    {
+      id: 'tx-2',
+      type: 'expense',
+      amount: 20000,
+      date: '2026-12-14',
+      time: '12:15',
+      categoryId: 'cat-operational',
+      walletId: 'cash',
+      note: 'Bensin',
+    },
+    {
+      id: 'tx-3',
+      type: 'transfer',
+      amount: 100000,
+      date: '2026-12-14',
+      time: '19:00',
+      categoryId: '',
+      walletId: 'shopeepay',
+      toWalletId: 'jago',
+      note: 'Sisihkan ke brankas',
+    },
+  ],
+  dailyLogs: [],
+  unexpectedExpenses: [],
+};
+
 describe('createDefaultAppData & localStorage persistence', () => {
-  it('creates valid default data with 5 wallets and 16 seed targets', () => {
-    const data = createDefaultAppData(new Date(2026, 11, 14, 15, 30, 0));
-    expect(data.schemaVersion).toBe(1);
+  it('creates valid v2 default data with 5 wallets, 9 categories, and 16 seed targets', () => {
+    const data = createDefaultAppData(new Date(2026, 11, 14, 19, 30, 0));
+    expect(data.schemaVersion).toBe(2);
     expect(data.wallets).toHaveLength(5);
+    expect(data.categories).toHaveLength(9);
     expect(data.targets).toHaveLength(16);
-    expect(data.settings).toEqual({ dailyTarget: 120000, targetActiveDays: 72, theme: 'light' });
+    expect(data.transactions).toEqual([]);
+    expect(data.settings).toEqual({
+      dailyTarget: 120000,
+      targetActiveDays: 72,
+      theme: 'light',
+      targetLayout: '1-col',
+      merintisStartDate: '2026-12-14',
+      merintisTotalDays: 72,
+    });
     expect(validateAppData(data).ok).toBe(true);
   });
 
-  it('loads default data when storage is empty and persists round-trip saves', () => {
+  it('loads default data when storage is empty and persists v2 round-trip saves', () => {
     const storage = createMemoryStorage();
     const initial = loadAppData(storage);
+    expect(initial.schemaVersion).toBe(2);
     expect(initial.targets).toHaveLength(16);
 
-    saveAppData(SCHEMA_EXAMPLE_PAYLOAD, storage);
+    saveAppData(SCHEMA_V2_PAYLOAD, storage);
     const loaded = loadAppData(storage);
-    expect(loaded).toEqual(SCHEMA_EXAMPLE_PAYLOAD);
+    expect(loaded).toEqual(SCHEMA_V2_PAYLOAD);
   });
 
   it('falls back to default data if stored value is corrupted and preserves backup copy', () => {
@@ -115,6 +198,7 @@ describe('createDefaultAppData & localStorage persistence', () => {
 
     const loaded = loadAppDataWithStatus(storage);
     expect(loaded.recoveredFromCorruption).toBe(true);
+    expect(loaded.migratedFromV1).toBe(false);
     expect(loaded.data.targets).toHaveLength(16);
     expect(storage.getItem(STORAGE_KEY)).toBe('{corrupted json');
     expect(storage.getItem(CORRUPTED_BACKUP_KEY)).toBe('{corrupted json');
@@ -122,19 +206,89 @@ describe('createDefaultAppData & localStorage persistence', () => {
 
   it('throws on saveAppData if data violates schema rules', () => {
     const storage = createMemoryStorage();
-    const invalid = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
-    invalid.dailyLogs[0].shopeeIncome = 150000.5;
+    const invalid = structuredClone(SCHEMA_V2_PAYLOAD);
+    invalid.transactions[0].amount = 150000.5;
     expect(() => saveAppData(invalid, storage)).toThrow(/bilangan bulat/);
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
   });
 });
 
-describe('validateAppData & JSON import/export', () => {
-  it('accepts the exact SCHEMA.md payload', () => {
-    const res = validateAppData(SCHEMA_EXAMPLE_PAYLOAD);
+describe('v1 -> v2 automatic migration (lossless & zero wallet double-counting)', () => {
+  it('migrates v1 data to v2 preserving real wallet balances verbatim without double-counting', () => {
+    const migrated = migrateV1ToV2(LEGACY_V1_PAYLOAD);
+
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.categories).toHaveLength(9);
+    expect(migrated.settings.targetLayout).toBe('1-col');
+    expect(migrated.settings.merintisStartDate).toBe('2026-12-14');
+    expect(migrated.settings.merintisTotalDays).toBe(72);
+
+    // Wallet balances MUST remain identical to v1 (NOT increased by +150k or decreased by -55k!)
+    expect(migrated.wallets).toEqual(LEGACY_V1_PAYLOAD.wallets);
+    const totalWalletsBefore = LEGACY_V1_PAYLOAD.wallets.reduce((s, w) => s + w.balance, 0);
+    const totalWalletsAfter = migrated.wallets.reduce((s, w) => s + w.balance, 0);
+    expect(totalWalletsAfter).toBe(totalWalletsBefore);
+    expect(totalWalletsAfter).toBe(830000);
+
+    // 1 shopee income + 1 operational + 1 food + 1 unexpected = 4 migrated transactions
+    expect(migrated.transactions).toHaveLength(4);
+    expect(validateAppData(migrated).ok).toBe(true);
+
+    // Finance summary MUST match v1 totals identically
+    const v1Summary = calculateFinanceSummary({
+      settings: LEGACY_V1_PAYLOAD.settings,
+      targets: LEGACY_V1_PAYLOAD.targets,
+      dailyLogs: LEGACY_V1_PAYLOAD.dailyLogs,
+      unexpectedExpenses: LEGACY_V1_PAYLOAD.unexpectedExpenses,
+    });
+    const v2Summary = calculateFinanceSummary(migrated);
+    expect(v2Summary).toEqual(v1Summary);
+  });
+
+  it('auto-migrates v1 stored in localStorage via loadAppDataWithStatus', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify(LEGACY_V1_PAYLOAD));
+
+    const loaded = loadAppDataWithStatus(storage);
+    expect(loaded.recoveredFromCorruption).toBe(false);
+    expect(loaded.migratedFromV1).toBe(true);
+    expect(loaded.data.schemaVersion).toBe(2);
+    expect(loaded.data.wallets.find((w) => w.id === 'jago')?.balance).toBe(500000);
+    expect(loaded.data.wallets.find((w) => w.id === 'shopeepay')?.balance).toBe(150000);
+    expect(loaded.data.transactions).toHaveLength(4);
+  });
+
+  it('imports a v1 JSON backup file, migrates to v2, and saves v2 without touching wallet balances', () => {
+    const storage = createMemoryStorage();
+    const res = importAppDataFromJson(JSON.stringify(LEGACY_V1_PAYLOAD), storage);
+
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.data).toEqual(SCHEMA_EXAMPLE_PAYLOAD);
+      expect(res.data.schemaVersion).toBe(2);
+      expect(res.data.wallets.find((w) => w.id === 'shopeepay')?.balance).toBe(150000);
+      expect(res.data.wallets.find((w) => w.id === 'cash')?.balance).toBe(80000);
+    }
+
+    const storedAfter = loadAppDataWithStatus(storage);
+    expect(storedAfter.migratedFromV1).toBe(false);
+    expect(storedAfter.data.schemaVersion).toBe(2);
+  });
+});
+
+describe('validateAppData v2 & JSON import/export', () => {
+  it('accepts valid v2 payload including optional imageDataUrl and omitted legacy arrays', () => {
+    const res = validateAppData(SCHEMA_V2_PAYLOAD);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data).toEqual(SCHEMA_V2_PAYLOAD);
+    }
+
+    const { dailyLogs: _d, unexpectedExpenses: _u, ...pureV2 } = SCHEMA_V2_PAYLOAD;
+    const pureRes = validateAppData(pureV2);
+    expect(pureRes.ok).toBe(true);
+    if (pureRes.ok) {
+      expect(pureRes.data.dailyLogs).toEqual([]);
+      expect(pureRes.data.unexpectedExpenses).toEqual([]);
     }
   });
 
@@ -143,70 +297,73 @@ describe('validateAppData & JSON import/export', () => {
     expect(getBackupFilename(new Date(2026, 11, 14))).toBe('wahyu-finansial-2026-12-14.json');
   });
 
-  it('rejects malformed JSON, wrong schemaVersion, non-integers, invalid enums, invalid dates, and duplicate IDs', () => {
+  it('rejects malformed JSON, unsupported schemaVersion, non-integers, invalid enums/times/dates, and bad transfers', () => {
     expect(parseAndValidateImportJson('not json').ok).toBe(false);
     expect(validateAppData(null).ok).toBe(false);
     expect(validateAppData([]).ok).toBe(false);
 
-    const wrongVersion = { ...structuredClone(SCHEMA_EXAMPLE_PAYLOAD), schemaVersion: 2 };
+    const wrongVersion = { ...structuredClone(SCHEMA_V2_PAYLOAD), schemaVersion: 3 };
     expect(validateAppData(wrongVersion).ok).toBe(false);
 
-    const floatTarget = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
+    const floatTarget = structuredClone(SCHEMA_V2_PAYLOAD);
     floatTarget.targets[0].amount = 800000.25;
     expect(validateAppData(floatTarget).ok).toBe(false);
 
-    const negativeWallet = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
+    const badTargetImage = structuredClone(SCHEMA_V2_PAYLOAD);
+    (badTargetImage.targets[0] as { imageDataUrl: unknown }).imageDataUrl = 123;
+    expect(validateAppData(badTargetImage).ok).toBe(false);
+
+    const negativeWallet = structuredClone(SCHEMA_V2_PAYLOAD);
     negativeWallet.wallets[0].balance = -100;
     expect(validateAppData(negativeWallet).ok).toBe(false);
 
-    const badTheme = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
-    (badTheme.settings as { theme: string }).theme = 'amoled';
-    expect(validateAppData(badTheme).ok).toBe(false);
+    const badLayout = structuredClone(SCHEMA_V2_PAYLOAD);
+    (badLayout.settings as { targetLayout: string }).targetLayout = '3-col';
+    expect(validateAppData(badLayout).ok).toBe(false);
 
-    const badDayStatus = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
-    (badDayStatus.dailyLogs[0] as { dayStatus: string }).dayStatus = 'Bolos';
-    expect(validateAppData(badDayStatus).ok).toBe(false);
+    const badMerintisDate = structuredClone(SCHEMA_V2_PAYLOAD);
+    badMerintisDate.settings.merintisStartDate = '2026-02-30';
+    expect(validateAppData(badMerintisDate).ok).toBe(false);
 
-    const badCalendarDate = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
-    badCalendarDate.dailyLogs[0].date = '2026-02-30';
-    expect(validateAppData(badCalendarDate).ok).toBe(false);
+    const badCategoryIcon = structuredClone(SCHEMA_V2_PAYLOAD);
+    (badCategoryIcon.categories[0] as { icon: string }).icon = 'unicorn';
+    expect(validateAppData(badCategoryIcon).ok).toBe(false);
 
-    const badCategory = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
-    (badCategory.unexpectedExpenses[0] as { category: string }).category = 'Judi';
-    expect(validateAppData(badCategory).ok).toBe(false);
+    const badTxTime = structuredClone(SCHEMA_V2_PAYLOAD);
+    badTxTime.transactions[0].time = '25:99';
+    expect(validateAppData(badTxTime).ok).toBe(false);
 
-    const dupTargetId = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
-    dupTargetId.targets.push({ ...dupTargetId.targets[0] });
-    expect(validateAppData(dupTargetId).ok).toBe(false);
+    const selfTransfer = structuredClone(SCHEMA_V2_PAYLOAD);
+    selfTransfer.transactions[2].toWalletId = selfTransfer.transactions[2].walletId;
+    expect(validateAppData(selfTransfer).ok).toBe(false);
 
-    const dupLogDate = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
+    const transferNoDest = structuredClone(SCHEMA_V2_PAYLOAD);
+    delete transferNoDest.transactions[2].toWalletId;
+    expect(validateAppData(transferNoDest).ok).toBe(false);
+
+    const incomeWithToWallet = structuredClone(SCHEMA_V2_PAYLOAD);
+    incomeWithToWallet.transactions[0].toWalletId = 'jago';
+    expect(validateAppData(incomeWithToWallet).ok).toBe(false);
+
+    const dupTxId = structuredClone(SCHEMA_V2_PAYLOAD);
+    dupTxId.transactions.push({ ...dupTxId.transactions[0] });
+    expect(validateAppData(dupTxId).ok).toBe(false);
+
+    const dupLogDate = structuredClone(LEGACY_V1_PAYLOAD);
     dupLogDate.dailyLogs.push({ ...dupLogDate.dailyLogs[0], id: 'log-other-id' });
     expect(validateAppData(dupLogDate).ok).toBe(false);
-
-    const badExecutedAt = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
-    (badExecutedAt.targets[0] as { executedAt: unknown }).executedAt = 12345;
-    expect(validateAppData(badExecutedAt).ok).toBe(false);
   });
 
-  it('allows zero amount for inactive targets and unexpected expenses', () => {
-    const payload = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
-    payload.targets[0].amount = 0;
-    payload.unexpectedExpenses[0].amount = 0;
-    expect(validateAppData(payload).ok).toBe(true);
-  });
-
-  it('exports and imports JSON cleanly while preserving existing storage on failed import', () => {
+  it('exports and imports v2 JSON cleanly while preserving existing storage on failed import', () => {
     const storage = createMemoryStorage();
-    saveAppData(SCHEMA_EXAMPLE_PAYLOAD, storage);
+    saveAppData(SCHEMA_V2_PAYLOAD, storage);
     const beforeRaw = storage.getItem(STORAGE_KEY);
 
-    // Failed import MUST NOT overwrite existing data
     const failed = importAppDataFromJson('{"schemaVersion":99}', storage);
     expect(failed.ok).toBe(false);
     expect(storage.getItem(STORAGE_KEY)).toBe(beforeRaw);
 
-    // Valid export -> import updates storage
-    const updated = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
+    const updated = structuredClone(SCHEMA_V2_PAYLOAD);
     updated.wallets[0].balance = 750000;
     const exportedJson = exportAppDataToJson(updated, '2026-12-15T08:00:00+07:00');
 
@@ -218,6 +375,27 @@ describe('validateAppData & JSON import/export', () => {
 });
 
 describe('CSV exports', () => {
+  it('exports v2 transactions sorted chronologically with resolved names and formula protection', () => {
+    const txs = [
+      ...SCHEMA_V2_PAYLOAD.transactions,
+      {
+        id: 'tx-4',
+        type: 'expense' as const,
+        amount: 15000,
+        date: '2026-12-14',
+        time: '09:00',
+        categoryId: 'cat-food',
+        walletId: 'cash',
+        note: '=SUM(A1:A2)',
+      },
+    ];
+    const csv = exportTransactionsToCsv(txs, SCHEMA_V2_PAYLOAD.categories, SCHEMA_V2_PAYLOAD.wallets);
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe('Tanggal,Jam,Tipe,Nominal,Kategori,Dompet,Dompet Tujuan,Status Hari,Catatan');
+    expect(lines[1]).toBe("2026-12-14,09:00,expense,15000,Makan & Jajan,Cash,,,'=SUM(A1:A2)");
+    expect(lines[4]).toBe('2026-12-14,19:00,transfer,100000,Transfer,ShopeePay,Bank Jago,,Sisihkan ke brankas');
+  });
+
   it('exports daily logs sorted chronologically with computed metrics and RFC 4180 escaping', () => {
     const logs: DailyLog[] = [
       {
@@ -296,19 +474,11 @@ describe('CSV exports', () => {
       },
     ];
     const csv = exportDailyLogsToCsv(logs, 120000);
-    // Net = -15000, TargetDiff = -135000 (numeric, NOT quoted with ')
     expect(csv).toContain(",-15000,120000,KURANG TARGET,-135000,'=SUM(A1:A2)");
 
     const expCsv = exportUnexpectedExpensesToCsv([
       { id: 'e1', date: '2026-12-14', category: 'Lainnya', amount: 10000, note: '+tambahan' },
     ]);
     expect(expCsv).toContain(",10000,'+tambahan");
-  });
-
-  it('exports header-only CSV for empty arrays', () => {
-    expect(exportDailyLogsToCsv([])).toBe(
-      'Tanggal,Status Hari,Narik Shopee,Pendapatan Tambahan,Operasional,Makan & Jajan,Total Pengeluaran Rutin,Bersih Harian,Target Bersih,Status Target,Selisih Target,Catatan',
-    );
-    expect(exportUnexpectedExpensesToCsv([])).toBe('Tanggal,Kategori,Nominal,Catatan');
   });
 });

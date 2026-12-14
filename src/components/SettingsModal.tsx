@@ -61,7 +61,13 @@ export function SettingsModal({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    onSaveSettings({ dailyTarget, targetActiveDays, theme });
+    onSaveSettings({
+      ...data.settings,
+      dailyTarget,
+      targetActiveDays,
+      merintisTotalDays: targetActiveDays,
+      theme,
+    });
     onClose();
   }
 
@@ -116,7 +122,7 @@ export function SettingsModal({
     setTheme(pendingRestore.data.settings.theme);
     setBackupStatus({
       kind: 'success',
-      message: `Backup dipulihkan (${pendingRestore.data.dailyLogs.length} jurnal, ${pendingRestore.data.targets.length} target).`,
+      message: `Backup dipulihkan (${pendingRestore.data.transactions.length} transaksi, ${pendingRestore.data.targets.length} target).`,
     });
     setPendingRestore(null);
   }
@@ -278,8 +284,7 @@ export function SettingsModal({
                 File valid: {pendingRestore.filename}
               </p>
               <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
-                Isi backup: {pendingRestore.data.dailyLogs.length} jurnal harian,{' '}
-                {pendingRestore.data.unexpectedExpenses.length} mendadak,{' '}
+                Isi backup: {pendingRestore.data.transactions.length} transaksi,{' '}
                 {pendingRestore.data.targets.length} target,{' '}
                 {pendingRestore.data.wallets.length} dompet. Melanjutkan akan menggantikan seluruh data saat ini.
               </p>

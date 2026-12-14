@@ -1,13 +1,18 @@
+import { ROUTINE_EXPENSE_CATEGORY_IDS } from '../data/seedCategories';
 import type {
-  AppData,
+  AppSettings,
   DailyLog,
   DailyLogSummary,
   DailyTargetStatus,
   FinancialTarget,
   FinanceSummary,
+  MerintisProgress,
   ReconciliationStatus,
   TargetAllocationStatus,
   TargetWaterfallItem,
+  Transaction,
+  TransactionSummary,
+  UnexpectedExpense,
   Wallet,
   WalletGroupSummary,
   WalletReconciliation,
@@ -49,31 +54,118 @@ export function calculateDailyLogSummary(
   };
 }
 
-export function calculateFinanceSummary(
-  data: Pick<AppData, 'dailyLogs' | 'unexpectedExpenses' | 'targets' | 'settings'>,
-): FinanceSummary {
-  let totalDailyNet = 0;
-  let totalRoutineExpense = 0;
-  let activeWorkDays = 0;
+export function calculateTransactionSummary(
+  transactions: readonly Transaction[],
+): TransactionSummary {
+  let totalIncome = 0;
+  let totalExpense = 0;
+  let totalTransfer = 0;
+  let routineExpense = 0;
+  const byCategory: Record<string, number> = {};
 
-  for (const log of data.dailyLogs) {
-    const summary = calculateDailyLogSummary(log, data.settings.dailyTarget);
-    totalDailyNet += summary.netIncome;
-    totalRoutineExpense += summary.routineExpense;
-    if (
-      (log.dayStatus === 'Narik' || log.dayStatus === 'Bonus Narik Minggu') &&
-      summary.netIncome > 0
-    ) {
-      activeWorkDays += 1;
+  for (const tx of transactions) {
+    if (tx.type === 'income') {
+      totalIncome += tx.amount;
+      if (tx.categoryId) {
+        byCategory[tx.categoryId] = (byCategory[tx.categoryId] ?? 0) + tx.amount;
+      }
+    } else if (tx.type === 'expense') {
+      totalExpense += tx.amount;
+      if (ROUTINE_EXPENSE_CATEGORY_IDS.has(tx.categoryId)) {
+        routineExpense += tx.amount;
+      }
+      if (tx.categoryId) {
+        byCategory[tx.categoryId] = (byCategory[tx.categoryId] ?? 0) + tx.amount;
+      }
+    } else if (tx.type === 'transfer') {
+      totalTransfer += tx.amount;
     }
   }
 
-  const totalUnexpectedExpense = data.unexpectedExpenses.reduce(
-    (sum, item) => sum + item.amount,
-    0,
-  );
-  const totalExpense = totalRoutineExpense + totalUnexpectedExpense;
-  const totalNetCollected = totalDailyNet - totalUnexpectedExpense;
+  return {
+    totalIncome,
+    totalExpense,
+    totalTransfer,
+    netFlow: totalIncome - totalExpense,
+    routineExpense,
+    unexpectedExpense: totalExpense - routineExpense,
+    byCategory,
+  };
+}
+
+export interface FinanceSummaryInput {
+  settings: Pick<AppSettings, 'dailyTarget'> & Partial<AppSettings>;
+  targets: readonly FinancialTarget[];
+  transactions?: readonly Transaction[];
+  dailyLogs?: readonly DailyLog[];
+  unexpectedExpenses?: readonly UnexpectedExpense[];
+}
+
+export function calculateFinanceSummary(data: FinanceSummaryInput): FinanceSummary {
+  const hasTransactions = data.transactions !== undefined && data.transactions.length > 0;
+  const hasLegacy =
+    (data.dailyLogs !== undefined && data.dailyLogs.length > 0) ||
+    (data.unexpectedExpenses !== undefined && data.unexpectedExpenses.length > 0);
+
+  let totalDailyNet = 0;
+  let totalRoutineExpense = 0;
+  let totalUnexpectedExpense = 0;
+  let totalExpense = 0;
+  let totalNetCollected = 0;
+  let activeWorkDays = 0;
+
+  if (hasTransactions || !hasLegacy) {
+    const txs = data.transactions ?? [];
+    const txSummary = calculateTransactionSummary(txs);
+    totalRoutineExpense = txSummary.routineExpense;
+    totalUnexpectedExpense = txSummary.unexpectedExpense;
+    totalExpense = txSummary.totalExpense;
+    totalDailyNet = txSummary.totalIncome - txSummary.routineExpense;
+    totalNetCollected = txSummary.netFlow;
+
+    // Count distinct work dates where Narik / Bonus Narik Minggu yielded positive daily net
+    const dayMap = new Map<string, { income: number; routine: number; isWorkDay: boolean }>();
+    for (const tx of txs) {
+      if (tx.type === 'transfer') continue;
+      let entry = dayMap.get(tx.date);
+      if (!entry) {
+        entry = { income: 0, routine: 0, isWorkDay: false };
+        dayMap.set(tx.date, entry);
+      }
+      if (tx.type === 'income') {
+        entry.income += tx.amount;
+      } else if (tx.type === 'expense' && ROUTINE_EXPENSE_CATEGORY_IDS.has(tx.categoryId)) {
+        entry.routine += tx.amount;
+      }
+      if (tx.dayStatus === 'Narik' || tx.dayStatus === 'Bonus Narik Minggu') {
+        entry.isWorkDay = true;
+      }
+    }
+    for (const entry of dayMap.values()) {
+      if (entry.isWorkDay && entry.income - entry.routine > 0) {
+        activeWorkDays += 1;
+      }
+    }
+  } else {
+    const logs = data.dailyLogs ?? [];
+    const unexpected = data.unexpectedExpenses ?? [];
+
+    for (const log of logs) {
+      const summary = calculateDailyLogSummary(log, data.settings.dailyTarget);
+      totalDailyNet += summary.netIncome;
+      totalRoutineExpense += summary.routineExpense;
+      if (
+        (log.dayStatus === 'Narik' || log.dayStatus === 'Bonus Narik Minggu') &&
+        summary.netIncome > 0
+      ) {
+        activeWorkDays += 1;
+      }
+    }
+
+    totalUnexpectedExpense = unexpected.reduce((sum, item) => sum + item.amount, 0);
+    totalExpense = totalRoutineExpense + totalUnexpectedExpense;
+    totalNetCollected = totalDailyNet - totalUnexpectedExpense;
+  }
 
   let totalExecutedTargets = 0;
   let totalTargetsAmount = 0;
@@ -101,6 +193,216 @@ export function calculateFinanceSummary(
     totalTargetsAmount,
     overallProgressPercent,
     activeWorkDays,
+  };
+}
+
+export function applyTransactionToWallets(
+  wallets: readonly Wallet[],
+  tx: Transaction,
+  updatedAt: string,
+): Wallet[] {
+  const amount = Math.max(0, Math.trunc(tx.amount));
+  if (amount === 0) return wallets.map((w) => ({ ...w }));
+
+  if (tx.type === 'income') {
+    return wallets.map((wallet) =>
+      wallet.id === tx.walletId
+        ? { ...wallet, balance: wallet.balance + amount, updatedAt }
+        : { ...wallet },
+    );
+  }
+
+  if (tx.type === 'expense') {
+    return wallets.map((wallet) =>
+      wallet.id === tx.walletId
+        ? { ...wallet, balance: Math.max(0, wallet.balance - amount), updatedAt }
+        : { ...wallet },
+    );
+  }
+
+  // transfer
+  if (!tx.toWalletId || tx.toWalletId === tx.walletId) {
+    return wallets.map((w) => ({ ...w }));
+  }
+
+  return wallets.map((wallet) => {
+    if (wallet.id === tx.walletId) {
+      return { ...wallet, balance: Math.max(0, wallet.balance - amount), updatedAt };
+    }
+    if (wallet.id === tx.toWalletId) {
+      return { ...wallet, balance: wallet.balance + amount, updatedAt };
+    }
+    return { ...wallet };
+  });
+}
+
+export function revertTransactionFromWallets(
+  wallets: readonly Wallet[],
+  tx: Transaction,
+  updatedAt: string,
+): Wallet[] {
+  const amount = Math.max(0, Math.trunc(tx.amount));
+  if (amount === 0) return wallets.map((w) => ({ ...w }));
+
+  if (tx.type === 'income') {
+    return wallets.map((wallet) =>
+      wallet.id === tx.walletId
+        ? { ...wallet, balance: Math.max(0, wallet.balance - amount), updatedAt }
+        : { ...wallet },
+    );
+  }
+
+  if (tx.type === 'expense') {
+    return wallets.map((wallet) =>
+      wallet.id === tx.walletId
+        ? { ...wallet, balance: wallet.balance + amount, updatedAt }
+        : { ...wallet },
+    );
+  }
+
+  // transfer reverse
+  if (!tx.toWalletId || tx.toWalletId === tx.walletId) {
+    return wallets.map((w) => ({ ...w }));
+  }
+
+  return wallets.map((wallet) => {
+    if (wallet.id === tx.walletId) {
+      return { ...wallet, balance: wallet.balance + amount, updatedAt };
+    }
+    if (wallet.id === tx.toWalletId) {
+      return { ...wallet, balance: Math.max(0, wallet.balance - amount), updatedAt };
+    }
+    return { ...wallet };
+  });
+}
+
+export function addTransactionWithWalletSync(
+  state: { transactions: readonly Transaction[]; wallets: readonly Wallet[] },
+  tx: Transaction,
+  updatedAt: string,
+): { transactions: Transaction[]; wallets: Wallet[] } {
+  return {
+    transactions: [...state.transactions, { ...tx }],
+    wallets: applyTransactionToWallets(state.wallets, tx, updatedAt),
+  };
+}
+
+export function updateTransactionWithWalletSync(
+  state: { transactions: readonly Transaction[]; wallets: readonly Wallet[] },
+  oldTxId: string,
+  nextTx: Transaction,
+  updatedAt: string,
+): { transactions: Transaction[]; wallets: Wallet[] } {
+  const oldTx = state.transactions.find((t) => t.id === oldTxId);
+  if (!oldTx) {
+    return {
+      transactions: state.transactions.map((t) => ({ ...t })),
+      wallets: state.wallets.map((w) => ({ ...w })),
+    };
+  }
+
+  const reverted = revertTransactionFromWallets(state.wallets, oldTx, updatedAt);
+  const syncedWallets = applyTransactionToWallets(reverted, nextTx, updatedAt);
+  return {
+    transactions: state.transactions.map((t) => (t.id === oldTxId ? { ...nextTx } : { ...t })),
+    wallets: syncedWallets,
+  };
+}
+
+export function deleteTransactionWithWalletSync(
+  state: { transactions: readonly Transaction[]; wallets: readonly Wallet[] },
+  txId: string,
+  updatedAt: string,
+): { transactions: Transaction[]; wallets: Wallet[] } {
+  const oldTx = state.transactions.find((t) => t.id === txId);
+  if (!oldTx) {
+    return {
+      transactions: state.transactions.map((t) => ({ ...t })),
+      wallets: state.wallets.map((w) => ({ ...w })),
+    };
+  }
+
+  return {
+    transactions: state.transactions.filter((t) => t.id !== txId),
+    wallets: revertTransactionFromWallets(state.wallets, oldTx, updatedAt),
+  };
+}
+
+export function adjustWalletBalance(
+  wallets: readonly Wallet[],
+  walletId: string,
+  actualBalance: number,
+  updatedAt: string,
+  note?: string,
+): { wallets: Wallet[]; diff: number } {
+  const nextBalance = Math.max(0, Math.trunc(actualBalance));
+  let diff = 0;
+
+  const updated = wallets.map((wallet) => {
+    if (wallet.id !== walletId) return { ...wallet };
+    diff = nextBalance - wallet.balance;
+    return {
+      ...wallet,
+      balance: nextBalance,
+      note: note !== undefined ? note : wallet.note,
+      updatedAt,
+    };
+  });
+
+  return { wallets: updated, diff };
+}
+
+function parseUtcDayMs(isoDate: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return dt.getTime();
+}
+
+export function calculateMerintisProgress(params: {
+  startDate: string;
+  totalDays: number;
+  today: string;
+  activeWorkDays: number;
+}): MerintisProgress {
+  const totalDays = Math.max(0, Math.trunc(params.totalDays));
+  const activeWorkDays = Math.max(0, Math.trunc(params.activeWorkDays));
+  const startMs = parseUtcDayMs(params.startDate);
+  const todayMs = parseUtcDayMs(params.today);
+
+  let elapsedDays = 0;
+  if (startMs !== null && todayMs !== null && todayMs >= startMs) {
+    elapsedDays = Math.floor((todayMs - startMs) / 86_400_000) + 1;
+  }
+
+  const remainingDays = Math.max(0, totalDays - activeWorkDays);
+  const calendarRemainingDays = Math.max(0, totalDays - elapsedDays);
+  const progressPercent =
+    totalDays > 0
+      ? Math.min(100, Math.max(0, Math.round((activeWorkDays / totalDays) * 100)))
+      : 0;
+  const calendarProgressPercent =
+    totalDays > 0
+      ? Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100)))
+      : 0;
+
+  return {
+    startDate: params.startDate,
+    totalDays,
+    elapsedDays,
+    activeWorkDays,
+    remainingDays,
+    calendarRemainingDays,
+    progressPercent,
+    calendarProgressPercent,
+    isCompleted: totalDays > 0 && activeWorkDays >= totalDays,
   };
 }
 

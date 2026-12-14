@@ -1,4 +1,5 @@
-export const SCHEMA_VERSION = 1 as const;
+export const LEGACY_SCHEMA_VERSION = 1 as const;
+export const SCHEMA_VERSION = 2 as const;
 
 export const DAY_STATUSES = [
   'Narik',
@@ -25,7 +26,72 @@ export const THEMES = ['light', 'dark'] as const;
 
 export type ThemeMode = (typeof THEMES)[number];
 
+export const TARGET_LAYOUTS = ['1-col', '2-col'] as const;
+
+export type TargetLayout = (typeof TARGET_LAYOUTS)[number];
+
+export const TRANSACTION_TYPES = ['income', 'expense', 'transfer'] as const;
+
+export type TransactionType = (typeof TRANSACTION_TYPES)[number];
+
+export const CATEGORY_TYPES = ['income', 'expense'] as const;
+
+export type CategoryType = (typeof CATEGORY_TYPES)[number];
+
+export const CATEGORY_ICON_KEYS = [
+  'bike',
+  'coins',
+  'wallet',
+  'briefcase',
+  'gift',
+  'trending-up',
+  'fuel',
+  'utensils',
+  'coffee',
+  'wrench',
+  'shopping-bag',
+  'home',
+  'heart',
+  'receipt',
+  'phone',
+  'shield',
+  'car',
+  'bus',
+  'zap',
+  'book',
+  'shirt',
+  'pill',
+  'users',
+  'sparkles',
+  'tag',
+  'credit-card',
+] as const;
+
+export type CategoryIconKey = (typeof CATEGORY_ICON_KEYS)[number];
+
+export const CATEGORY_COLOR_PRESETS = [
+  'orange',
+  'emerald',
+  'amber',
+  'rose',
+  'sky',
+  'violet',
+  'teal',
+  'stone',
+] as const;
+
+export type CategoryColorPreset = (typeof CATEGORY_COLOR_PRESETS)[number];
+
 export interface AppSettings {
+  dailyTarget: number;
+  targetActiveDays: number;
+  theme: ThemeMode;
+  targetLayout: TargetLayout;
+  merintisStartDate: string;
+  merintisTotalDays: number;
+}
+
+export interface LegacyAppSettingsV1 {
   dailyTarget: number;
   targetActiveDays: number;
   theme: ThemeMode;
@@ -48,6 +114,28 @@ export interface FinancialTarget {
   amount: number;
   executed: boolean;
   executedAt: string | null;
+  imageDataUrl?: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  type: CategoryType;
+  icon: CategoryIconKey;
+  color: CategoryColorPreset;
+}
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  date: string;
+  time: string;
+  categoryId: string;
+  walletId: string;
+  toWalletId?: string;
+  note: string;
+  dayStatus?: DayStatus;
 }
 
 export interface DailyLog {
@@ -69,12 +157,24 @@ export interface UnexpectedExpense {
   note: string;
 }
 
+export interface AppDataV1 {
+  schemaVersion: typeof LEGACY_SCHEMA_VERSION;
+  exportedAt: string;
+  settings: LegacyAppSettingsV1;
+  wallets: Wallet[];
+  targets: FinancialTarget[];
+  dailyLogs: DailyLog[];
+  unexpectedExpenses: UnexpectedExpense[];
+}
+
 export interface AppData {
   schemaVersion: typeof SCHEMA_VERSION;
   exportedAt: string;
   settings: AppSettings;
   wallets: Wallet[];
   targets: FinancialTarget[];
+  categories: Category[];
+  transactions: Transaction[];
   dailyLogs: DailyLog[];
   unexpectedExpenses: UnexpectedExpense[];
 }
@@ -135,6 +235,28 @@ export interface FinanceSummary {
   totalTargetsAmount: number;
   overallProgressPercent: number;
   activeWorkDays: number;
+}
+
+export interface TransactionSummary {
+  totalIncome: number;
+  totalExpense: number;
+  totalTransfer: number;
+  netFlow: number;
+  routineExpense: number;
+  unexpectedExpense: number;
+  byCategory: Record<string, number>;
+}
+
+export interface MerintisProgress {
+  startDate: string;
+  totalDays: number;
+  elapsedDays: number;
+  activeWorkDays: number;
+  remainingDays: number;
+  calendarRemainingDays: number;
+  progressPercent: number;
+  calendarProgressPercent: number;
+  isCompleted: boolean;
 }
 
 export type ValidationResult<T> =
