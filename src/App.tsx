@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   HomeIcon,
   JournalIcon,
@@ -8,8 +8,18 @@ import {
 } from './components/Icons';
 import { JournalTab } from './components/JournalTab';
 import { SettingsModal } from './components/SettingsModal';
+import { TargetTab } from './components/TargetTab';
+import { WalletTab } from './components/WalletTab';
 import type { AppData, AppSettings, DailyLog, UnexpectedExpense } from './types';
-import { loadAppData, saveAppData } from './utils/storage';
+import { calculateFinanceSummary } from './utils/finance';
+import { formatLocalIsoTimestamp, loadAppData, saveAppData } from './utils/storage';
+import {
+  deleteTarget,
+  moveTargetOrder,
+  toggleTargetExecuted,
+  upsertTarget,
+  type TargetInput,
+} from './utils/targets';
 
 type TabId = 'beranda' | 'jurnal' | 'target' | 'dompet';
 
@@ -62,6 +72,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('jurnal');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const financeSummary = useMemo(() => calculateFinanceSummary(data), [data]);
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', data.settings.theme === 'dark');
   }, [data.settings.theme]);
@@ -102,6 +114,55 @@ export default function App() {
     }));
   }
 
+  function handleUpsertTarget(input: TargetInput) {
+    updateData((prev) => ({
+      ...prev,
+      targets: upsertTarget(prev.targets, input),
+    }));
+  }
+
+  function handleToggleTargetExecuted(targetId: string) {
+    const nowIso = formatLocalIsoTimestamp();
+    updateData((prev) => ({
+      ...prev,
+      targets: toggleTargetExecuted(prev.targets, targetId, nowIso),
+    }));
+  }
+
+  function handleMoveTargetOrder(targetId: string, direction: 'up' | 'down') {
+    updateData((prev) => ({
+      ...prev,
+      targets: moveTargetOrder(prev.targets, targetId, direction),
+    }));
+  }
+
+  function handleDeleteTarget(targetId: string) {
+    updateData((prev) => ({
+      ...prev,
+      targets: deleteTarget(prev.targets, targetId),
+    }));
+  }
+
+  function handleUpdateWallet(
+    walletId: string,
+    patch: { balance?: number; note?: string },
+  ) {
+    const updatedAt = formatLocalIsoTimestamp();
+    updateData((prev) => ({
+      ...prev,
+      wallets: prev.wallets.map((wallet) =>
+        wallet.id === walletId
+          ? {
+              ...wallet,
+              balance: patch.balance !== undefined ? patch.balance : wallet.balance,
+              note: patch.note !== undefined ? patch.note : wallet.note,
+              updatedAt,
+            }
+          : wallet,
+      ),
+    }));
+  }
+
   const activeTabLabel = TABS.find((t) => t.id === activeTab)?.label ?? 'Jurnal';
 
   return (
@@ -138,24 +199,27 @@ export default function App() {
               onDeleteDay={handleDeleteDay}
             />
           )}
+          {activeTab === 'target' && (
+            <TargetTab
+              targets={data.targets}
+              summary={financeSummary}
+              onUpsertTarget={handleUpsertTarget}
+              onToggleExecuted={handleToggleTargetExecuted}
+              onMoveOrder={handleMoveTargetOrder}
+              onDeleteTarget={handleDeleteTarget}
+            />
+          )}
+          {activeTab === 'dompet' && (
+            <WalletTab
+              wallets={data.wallets}
+              availableBalance={financeSummary.availableBalance}
+              onUpdateWallet={handleUpdateWallet}
+            />
+          )}
           {activeTab === 'beranda' && (
             <PlaceholderTab
               title="Beranda (Dashboard)"
               description="Ringkasan Saldo Tersedia, grafik tren harian, dan target terdekat akan dibangun di tahap berikutnya."
-              onGoToJournal={() => setActiveTab('jurnal')}
-            />
-          )}
-          {activeTab === 'target' && (
-            <PlaceholderTab
-              title="Target Finansial (Waterfall)"
-              description="Alokasi otomatis untuk 16 target finansial akan dibangun di tahap berikutnya."
-              onGoToJournal={() => setActiveTab('jurnal')}
-            />
-          )}
-          {activeTab === 'dompet' && (
-            <PlaceholderTab
-              title="Dompet & Net Worth"
-              description="Pencatatan saldo riil dompet dan cek kecocokan saldo akan dibangun di tahap berikutnya."
               onGoToJournal={() => setActiveTab('jurnal')}
             />
           )}
