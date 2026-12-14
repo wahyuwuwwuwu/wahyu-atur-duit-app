@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnalyticsTab } from './components/AnalyticsTab';
 import { DashboardTab } from './components/DashboardTab';
 import {
+  AnalyticsIcon,
   HomeIcon,
   JournalIcon,
   SettingsIcon,
@@ -33,13 +35,18 @@ import {
   upsertTarget,
   type TargetInput,
 } from './utils/targets';
-import { upsertCategory, type CategoryInput } from './utils/transactions';
+import {
+  upsertCategory,
+  type CategoryInput,
+  type TransactionFilter,
+} from './utils/transactions';
 
 const TABS: readonly { id: TabId; label: string }[] = [
   { id: 'beranda', label: 'Beranda' },
   { id: 'transaksi', label: 'Transaksi' },
   { id: 'target', label: 'Target' },
   { id: 'dompet', label: 'Dompet' },
+  { id: 'analisa', label: 'Analisa' },
 ];
 
 function TabIcon({ id }: { id: TabId }) {
@@ -52,6 +59,8 @@ function TabIcon({ id }: { id: TabId }) {
       return <TargetIcon />;
     case 'dompet':
       return <WalletIcon />;
+    case 'analisa':
+      return <AnalyticsIcon />;
   }
 }
 
@@ -63,6 +72,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>(() =>
     typeof window !== 'undefined' ? parseTabFromHash(window.location.hash) : 'beranda',
   );
+  const [txPresetFilter, setTxPresetFilter] = useState<Partial<TransactionFilter> | null>(
+    null,
+  );
+  const [txFilterNonce, setTxFilterNonce] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [today, setToday] = useState(() => getTodayIsoDate());
   const [storageWarning, setStorageWarning] = useState<string | null>(
@@ -106,6 +119,9 @@ export default function App() {
   }, []);
 
   function navigateTab(nextTab: TabId) {
+    if (nextTab !== 'transaksi') {
+      setTxPresetFilter(null);
+    }
     const nextHash = tabToHash(nextTab);
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
@@ -113,6 +129,12 @@ export default function App() {
       setActiveTab(nextTab);
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
+  }
+
+  function handleOpenHistoryForRange(dateFrom: string, dateTo: string) {
+    setTxPresetFilter({ dateFrom, dateTo });
+    setTxFilterNonce((n) => n + 1);
+    navigateTab('transaksi');
   }
 
   function commitData(next: AppData): { ok: true } | { ok: false; error: string } {
@@ -323,15 +345,17 @@ export default function App() {
                 summary={financeSummary}
                 today={today}
                 onNavigate={navigateTab}
+                onOpenSettings={() => setSettingsOpen(true)}
               />
             )}
             {activeTab === 'transaksi' && (
               <TransactionsTab
-                key={dataRevision}
+                key={`${dataRevision}-${txFilterNonce}`}
                 today={today}
                 transactions={data.transactions}
                 categories={data.categories}
                 wallets={data.wallets}
+                initialFilter={txPresetFilter}
                 onAddTransaction={handleAddTransaction}
                 onUpdateTransaction={handleUpdateTransaction}
                 onDeleteTransaction={handleDeleteTransaction}
@@ -358,15 +382,23 @@ export default function App() {
                 onAdjustWallet={handleAdjustWallet}
               />
             )}
+            {activeTab === 'analisa' && (
+              <AnalyticsTab
+                today={today}
+                transactions={data.transactions}
+                categories={data.categories}
+                onOpenHistoryForRange={handleOpenHistoryForRange}
+              />
+            )}
           </div>
         </main>
 
-        {/* Bottom Navigation Bar */}
+        {/* Bottom Navigation Bar (5 Tabs, proportional on mobile) */}
         <nav
           aria-label="Navigasi utama"
           className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-[#F3E8DE] bg-white/95 backdrop-blur dark:border-[#2C2520] dark:bg-[#1F1B18]/95"
         >
-          <ul className="grid grid-cols-4">
+          <ul className="grid grid-cols-5">
             {TABS.map((tab) => {
               const active = activeTab === tab.id;
               return (
@@ -375,14 +407,14 @@ export default function App() {
                     type="button"
                     onClick={() => navigateTab(tab.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex w-full flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold transition active:scale-[0.98] ${
+                    className={`flex w-full flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-semibold transition active:scale-[0.98] ${
                       active
                         ? 'text-[#F97316] dark:text-[#FB923C]'
                         : 'text-[#78716C] hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
                     }`}
                   >
                     <TabIcon id={tab.id} />
-                    <span>{tab.label}</span>
+                    <span className="truncate">{tab.label}</span>
                   </button>
                 </li>
               );

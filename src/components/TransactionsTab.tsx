@@ -39,6 +39,7 @@ interface TransactionsTabProps {
   transactions: readonly Transaction[];
   categories: readonly Category[];
   wallets: readonly Wallet[];
+  initialFilter?: Partial<TransactionFilter> | null;
   onAddTransaction: (tx: Transaction) => void;
   onUpdateTransaction: (oldTxId: string, nextTx: Transaction) => void;
   onDeleteTransaction: (txId: string) => void;
@@ -135,6 +136,7 @@ export function TransactionsTab({
   transactions,
   categories,
   wallets,
+  initialFilter,
   onAddTransaction,
   onUpdateTransaction,
   onDeleteTransaction,
@@ -166,8 +168,13 @@ export function TransactionsTab({
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
   // History filters & delete confirmation
-  const [filter, setFilter] = useState<TransactionFilter>(DEFAULT_TRANSACTION_FILTER);
-  const [showDateRange, setShowDateRange] = useState(false);
+  const [filter, setFilter] = useState<TransactionFilter>(() => ({
+    ...DEFAULT_TRANSACTION_FILTER,
+    ...(initialFilter ?? {}),
+  }));
+  const [showDateRange, setShowDateRange] = useState(
+    Boolean(initialFilter?.dateFrom || initialFilter?.dateTo),
+  );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const categoryById = useMemo(

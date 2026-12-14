@@ -1,4 +1,4 @@
-export const TAB_IDS = ['beranda', 'transaksi', 'target', 'dompet'] as const;
+export const TAB_IDS = ['beranda', 'transaksi', 'target', 'dompet', 'analisa'] as const;
 
 export type TabId = (typeof TAB_IDS)[number];
 

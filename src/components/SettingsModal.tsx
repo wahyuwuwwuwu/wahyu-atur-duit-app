@@ -44,7 +44,8 @@ export function SettingsModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [dailyTarget, setDailyTarget] = useState(data.settings.dailyTarget);
-  const [targetActiveDays, setTargetActiveDays] = useState(data.settings.targetActiveDays);
+  const [merintisStartDate, setMerintisStartDate] = useState(data.settings.merintisStartDate);
+  const [merintisTotalDays, setMerintisTotalDays] = useState(data.settings.merintisTotalDays);
   const [theme, setTheme] = useState<ThemeMode>(data.settings.theme);
   const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null);
   const [backupStatus, setBackupStatus] = useState<{
@@ -62,11 +63,13 @@ export function SettingsModal({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    const safeTotalDays = merintisTotalDays > 0 ? merintisTotalDays : 72;
     onSaveSettings({
       ...data.settings,
       dailyTarget,
-      targetActiveDays,
-      merintisTotalDays: targetActiveDays,
+      targetActiveDays: safeTotalDays,
+      merintisStartDate,
+      merintisTotalDays: safeTotalDays,
       theme,
     });
     onClose();
@@ -119,7 +122,8 @@ export function SettingsModal({
     }
 
     setDailyTarget(pendingRestore.data.settings.dailyTarget);
-    setTargetActiveDays(pendingRestore.data.settings.targetActiveDays);
+    setMerintisStartDate(pendingRestore.data.settings.merintisStartDate);
+    setMerintisTotalDays(pendingRestore.data.settings.merintisTotalDays);
     setTheme(pendingRestore.data.settings.theme);
     setBackupStatus({
       kind: 'success',
@@ -200,19 +204,34 @@ export function SettingsModal({
             </div>
           </div>
 
-          <div>
-            <label htmlFor="setting-active-days" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
-              Target Hari Aktif
-            </label>
-            <input
-              id="setting-active-days"
-              type="text"
-              inputMode="numeric"
-              value={targetActiveDays === 0 ? '' : String(targetActiveDays)}
-              onChange={(e) => setTargetActiveDays(parseRupiahInput(e.target.value))}
-              placeholder="72"
-              className="tabular-nums mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
-            />
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor="setting-merintis-start" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
+                Mulai Fase Merintis
+              </label>
+              <input
+                id="setting-merintis-start"
+                type="date"
+                value={merintisStartDate}
+                onChange={(e) => setMerintisStartDate(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="setting-merintis-days" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
+                Total Hari Target
+              </label>
+              <input
+                id="setting-merintis-days"
+                type="text"
+                inputMode="numeric"
+                value={merintisTotalDays === 0 ? '' : String(merintisTotalDays)}
+                onChange={(e) => setMerintisTotalDays(parseRupiahInput(e.target.value))}
+                placeholder="72"
+                className="tabular-nums mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+              />
+            </div>
           </div>
 
           <div>
