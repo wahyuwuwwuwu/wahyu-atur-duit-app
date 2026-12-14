@@ -7,21 +7,21 @@ import {
   TargetIcon,
   WalletIcon,
 } from './components/Icons';
-import { JournalTab } from './components/JournalTab';
 import { SettingsModal } from './components/SettingsModal';
 import { TargetTab } from './components/TargetTab';
+import { TransactionsTab } from './components/TransactionsTab';
 import { WalletTab } from './components/WalletTab';
-import type {
-  AppData,
-  AppSettings,
-  DailyLog,
-  UnexpectedExpense,
-} from './types';
-import { calculateFinanceSummary } from './utils/finance';
+import type { AppData, AppSettings, Transaction } from './types';
+import {
+  addTransactionWithWalletSync,
+  adjustWalletBalance,
+  calculateFinanceSummary,
+  deleteTransactionWithWalletSync,
+  updateTransactionWithWalletSync,
+} from './utils/finance';
 import { getTodayIsoDate } from './utils/journal';
 import { parseTabFromHash, tabToHash, type TabId } from './utils/navigation';
 import {
-  convertLegacyDayToTransactions,
   formatLocalIsoTimestamp,
   loadAppDataWithStatus,
   saveAppData,
@@ -33,10 +33,11 @@ import {
   upsertTarget,
   type TargetInput,
 } from './utils/targets';
+import { upsertCategory, type CategoryInput } from './utils/transactions';
 
 const TABS: readonly { id: TabId; label: string }[] = [
   { id: 'beranda', label: 'Beranda' },
-  { id: 'jurnal', label: 'Jurnal' },
+  { id: 'transaksi', label: 'Transaksi' },
   { id: 'target', label: 'Target' },
   { id: 'dompet', label: 'Dompet' },
 ];
@@ -45,7 +46,7 @@ function TabIcon({ id }: { id: TabId }) {
   switch (id) {
     case 'beranda':
       return <HomeIcon />;
-    case 'jurnal':
+    case 'transaksi':
       return <JournalIcon />;
     case 'target':
       return <TargetIcon />;
@@ -147,31 +148,47 @@ export default function App() {
     return result;
   }
 
-  function handleSaveDay(log: DailyLog, expensesForDate: UnexpectedExpense[]) {
-    updateData((prev) => {
-      const remainingLogs = prev.dailyLogs.filter(
-        (item) => item.date !== log.date && item.id !== log.id,
-      );
-      const remainingExpenses = prev.unexpectedExpenses.filter(
-        (item) => item.date !== log.date,
-      );
-      const remainingTxs = prev.transactions.filter((tx) => tx.date !== log.date);
-      const nextDayTxs = convertLegacyDayToTransactions(log, expensesForDate, prev.wallets);
-      return {
-        ...prev,
-        transactions: [...remainingTxs, ...nextDayTxs],
-        dailyLogs: [...remainingLogs, log],
-        unexpectedExpenses: [...remainingExpenses, ...expensesForDate],
-      };
-    });
-  }
-
-  function handleDeleteDay(date: string) {
+  function handleAddTransaction(tx: Transaction) {
+    const updatedAt = formatLocalIsoTimestamp();
     updateData((prev) => ({
       ...prev,
-      transactions: prev.transactions.filter((tx) => tx.date !== date),
-      dailyLogs: prev.dailyLogs.filter((item) => item.date !== date),
-      unexpectedExpenses: prev.unexpectedExpenses.filter((item) => item.date !== date),
+      ...addTransactionWithWalletSync(
+        { transactions: prev.transactions, wallets: prev.wallets },
+        tx,
+        updatedAt,
+      ),
+    }));
+  }
+
+  function handleUpdateTransaction(oldTxId: string, nextTx: Transaction) {
+    const updatedAt = formatLocalIsoTimestamp();
+    updateData((prev) => ({
+      ...prev,
+      ...updateTransactionWithWalletSync(
+        { transactions: prev.transactions, wallets: prev.wallets },
+        oldTxId,
+        nextTx,
+        updatedAt,
+      ),
+    }));
+  }
+
+  function handleDeleteTransaction(txId: string) {
+    const updatedAt = formatLocalIsoTimestamp();
+    updateData((prev) => ({
+      ...prev,
+      ...deleteTransactionWithWalletSync(
+        { transactions: prev.transactions, wallets: prev.wallets },
+        txId,
+        updatedAt,
+      ),
+    }));
+  }
+
+  function handleUpsertCategory(input: CategoryInput) {
+    updateData((prev) => ({
+      ...prev,
+      categories: upsertCategory(prev.categories, input),
     }));
   }
 
@@ -222,6 +239,23 @@ export default function App() {
           : wallet,
       ),
     }));
+  }
+
+  function handleAdjustWallet(
+    walletId: string,
+    actualBalance: number,
+    note?: string,
+  ): number {
+    const updatedAt = formatLocalIsoTimestamp();
+    const { wallets: nextWallets, diff } = adjustWalletBalance(
+      dataRef.current.wallets,
+      walletId,
+      actualBalance,
+      updatedAt,
+      note,
+    );
+    commitData({ ...dataRef.current, wallets: nextWallets });
+    return diff;
   }
 
   const activeTabLabel = TABS.find((t) => t.id === activeTab)?.label ?? 'Beranda';
@@ -284,15 +318,17 @@ export default function App() {
                 onNavigate={navigateTab}
               />
             )}
-            {activeTab === 'jurnal' && (
-              <JournalTab
+            {activeTab === 'transaksi' && (
+              <TransactionsTab
                 key={dataRevision}
-                dailyTarget={data.settings.dailyTarget}
                 today={today}
-                dailyLogs={data.dailyLogs}
-                unexpectedExpenses={data.unexpectedExpenses}
-                onSaveDay={handleSaveDay}
-                onDeleteDay={handleDeleteDay}
+                transactions={data.transactions}
+                categories={data.categories}
+                wallets={data.wallets}
+                onAddTransaction={handleAddTransaction}
+                onUpdateTransaction={handleUpdateTransaction}
+                onDeleteTransaction={handleDeleteTransaction}
+                onUpsertCategory={handleUpsertCategory}
               />
             )}
             {activeTab === 'target' && (
@@ -310,6 +346,7 @@ export default function App() {
                 wallets={data.wallets}
                 availableBalance={financeSummary.availableBalance}
                 onUpdateWallet={handleUpdateWallet}
+                onAdjustWallet={handleAdjustWallet}
               />
             )}
           </div>

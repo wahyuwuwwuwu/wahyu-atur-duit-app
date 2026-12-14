@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import type { ReconciliationStatus, Wallet } from '../types';
 import { calculateWalletReconciliation, formatRupiah } from '../utils/finance';
 import {
@@ -11,6 +11,7 @@ interface WalletTabProps {
   wallets: readonly Wallet[];
   availableBalance: number;
   onUpdateWallet: (walletId: string, patch: { balance?: number; note?: string }) => void;
+  onAdjustWallet: (walletId: string, actualBalance: number, note?: string) => number;
 }
 
 const GROUP_BAR_COLORS = [
@@ -59,11 +60,37 @@ export function WalletTab({
   wallets,
   availableBalance,
   onUpdateWallet,
+  onAdjustWallet,
 }: WalletTabProps) {
+  const [adjustingWalletId, setAdjustingWalletId] = useState<string | null>(null);
+  const [actualInput, setActualInput] = useState(0);
+  const [adjustNote, setAdjustNote] = useState('');
+  const [adjustFeedback, setAdjustFeedback] = useState('');
+
   const reconciliation = useMemo(
     () => calculateWalletReconciliation(wallets, availableBalance),
     [wallets, availableBalance],
   );
+
+  function openAdjustPanel(wallet: Wallet) {
+    setAdjustingWalletId(wallet.id);
+    setActualInput(wallet.balance);
+    setAdjustNote(wallet.note);
+    setAdjustFeedback('');
+  }
+
+  function handleApplyAdjust(e: FormEvent, wallet: Wallet) {
+    e.preventDefault();
+    const diff = onAdjustWallet(wallet.id, actualInput, adjustNote.trim());
+    setAdjustingWalletId(null);
+    const diffText =
+      diff === 0
+        ? 'klop (selisih Rp0)'
+        : diff > 0
+          ? `selisih +${formatRupiah(diff)}`
+          : `selisih ${formatRupiah(diff)}`;
+    setAdjustFeedback(`${wallet.name} disesuaikan ke ${formatRupiah(actualInput)} (${diffText}).`);
+  }
 
   const shareById = useMemo(
     () => new Map(reconciliation.wallets.map((w) => [w.wallet.id, w.sharePercent])),
@@ -164,6 +191,15 @@ export function WalletTab({
             Otomatis tersimpan
           </span>
         </div>
+
+        {adjustFeedback && (
+          <p
+            role="status"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+          >
+            ✓ {adjustFeedback}
+          </p>
+        )}
 
         {reconciliation.groups.map((group, idx) => {
           const isMulti = group.wallets.length > 1;
@@ -270,9 +306,83 @@ export function WalletTab({
                         className="mt-2 w-full rounded-lg border border-[#F3E8DE] bg-white px-2.5 py-1.5 text-xs text-[#1C1917] placeholder:text-[#78716C]/60 focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#141210] dark:text-stone-200 dark:focus:border-[#FB923C]"
                       />
 
-                      <p className="mt-1.5 text-[11px] text-[#78716C]/80 dark:text-stone-500">
-                        Update: {formatUpdatedAt(wallet.updatedAt)}
-                      </p>
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <p className="text-[11px] text-[#78716C]/80 dark:text-stone-500">
+                          Update: {formatUpdatedAt(wallet.updatedAt)}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            adjustingWalletId === wallet.id
+                              ? setAdjustingWalletId(null)
+                              : openAdjustPanel(wallet)
+                          }
+                          className="rounded-lg bg-[#FFF7ED] px-2 py-1 text-[11px] font-bold text-[#EA580C] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:bg-orange-950/40 dark:text-[#FB923C]"
+                        >
+                          {adjustingWalletId === wallet.id ? 'Tutup' : 'Sesuaikan Saldo Riil'}
+                        </button>
+                      </div>
+
+                      {adjustingWalletId === wallet.id && (
+                        <form
+                          onSubmit={(e) => handleApplyAdjust(e, wallet)}
+                          className="animate-tab-enter mt-2.5 space-y-2 rounded-xl border border-[#F97316]/40 bg-[#FFF7ED]/70 p-3 dark:border-[#FB923C]/40 dark:bg-[#161311]"
+                        >
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-[#1C1917] dark:text-stone-200">
+                              Sesuaikan Saldo Riil {wallet.name}
+                            </span>
+                            <span className="tabular-nums font-semibold text-[#78716C] dark:text-stone-400">
+                              Tercatat: {formatRupiah(wallet.balance)}
+                            </span>
+                          </div>
+                          <div className="relative">
+                            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-semibold text-[#78716C]">
+                              Rp
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label={`Saldo riil baru ${wallet.name}`}
+                              value={formatInputRupiah(actualInput)}
+                              onChange={(e) => setActualInput(parseRupiahInput(e.target.value))}
+                              placeholder="0"
+                              className="tabular-nums w-full rounded-lg border border-[#F3E8DE] bg-white py-2 pr-3 pl-9 text-xs font-bold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-100"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            aria-label={`Catatan penyesuaian ${wallet.name}`}
+                            value={adjustNote}
+                            onChange={(e) => setAdjustNote(e.target.value)}
+                            placeholder="Catatan penyesuaian (mis. cek saldo fisik)"
+                            className="w-full rounded-lg border border-[#F3E8DE] bg-white px-2.5 py-1.5 text-xs text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+                          />
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="tabular-nums font-semibold text-[#78716C] dark:text-stone-300">
+                              Selisih:{' '}
+                              <strong
+                                className={
+                                  actualInput - wallet.balance === 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : actualInput - wallet.balance > 0
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-red-600 dark:text-red-400'
+                                }
+                              >
+                                {actualInput - wallet.balance > 0 ? '+' : ''}
+                                {formatRupiah(actualInput - wallet.balance)}
+                              </strong>
+                            </span>
+                            <button
+                              type="submit"
+                              className="rounded-lg bg-[#F97316] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#EA580C] active:scale-[0.98]"
+                            >
+                              Terapkan
+                            </button>
+                          </div>
+                        </form>
+                      )}
                     </div>
                   );
                 })}

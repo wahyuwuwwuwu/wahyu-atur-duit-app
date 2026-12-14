@@ -1,0 +1,1008 @@
+import { useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  DAY_STATUSES,
+  type Category,
+  type CategoryIconKey,
+  type DayStatus,
+  type Transaction,
+  type TransactionType,
+  type Wallet,
+} from '../types';
+import { formatRupiah } from '../utils/finance';
+import {
+  formatIndonesianDate,
+  formatInputRupiah,
+  formatMonthLabel,
+  parseRupiahInput,
+} from '../utils/journal';
+import {
+  DEFAULT_TRANSACTION_FILTER,
+  filterTransactions,
+  getCurrentTimeHHMM,
+  getTransactionAvailableMonths,
+  groupTransactionsByDate,
+  summarizeFilteredTransactions,
+  willClampWalletBalance,
+  type CategoryInput,
+  type TransactionFilter,
+} from '../utils/transactions';
+import { CategoryModal } from './CategoryModal';
+import {
+  CATEGORY_COLOR_STYLES,
+  CategoryIcon,
+  PlusIcon,
+  TransferIcon,
+} from './Icons';
+
+interface TransactionsTabProps {
+  today: string;
+  transactions: readonly Transaction[];
+  categories: readonly Category[];
+  wallets: readonly Wallet[];
+  onAddTransaction: (tx: Transaction) => void;
+  onUpdateTransaction: (oldTxId: string, nextTx: Transaction) => void;
+  onDeleteTransaction: (txId: string) => void;
+  onUpsertCategory: (input: CategoryInput) => void;
+}
+
+interface QuickPreset {
+  id: string;
+  label: string;
+  icon: CategoryIconKey;
+  type: 'income' | 'expense';
+  preferredCategoryId: string;
+  preferredWalletId: string;
+  note: string;
+  dayStatus?: DayStatus;
+}
+
+const QUICK_PRESETS: readonly QuickPreset[] = [
+  {
+    id: 'preset-shopee',
+    label: 'Narik Shopee',
+    icon: 'bike',
+    type: 'income',
+    preferredCategoryId: 'cat-shopee',
+    preferredWalletId: 'shopeepay',
+    note: '',
+    dayStatus: 'Narik',
+  },
+  {
+    id: 'preset-bensin',
+    label: 'Bensin',
+    icon: 'fuel',
+    type: 'expense',
+    preferredCategoryId: 'cat-operational',
+    preferredWalletId: 'cash',
+    note: 'Bensin',
+  },
+  {
+    id: 'preset-makan',
+    label: 'Makan',
+    icon: 'utensils',
+    type: 'expense',
+    preferredCategoryId: 'cat-food',
+    preferredWalletId: 'cash',
+    note: 'Makan',
+  },
+  {
+    id: 'preset-parkir',
+    label: 'Parkir',
+    icon: 'car',
+    type: 'expense',
+    preferredCategoryId: 'cat-operational',
+    preferredWalletId: 'cash',
+    note: 'Parkir',
+  },
+  {
+    id: 'preset-servis',
+    label: 'Servis',
+    icon: 'wrench',
+    type: 'expense',
+    preferredCategoryId: 'cat-service',
+    preferredWalletId: 'cash',
+    note: 'Servis',
+  },
+];
+
+function makeTransactionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `tx-${crypto.randomUUID()}`;
+  }
+  return `tx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function findWalletOrFallback(wallets: readonly Wallet[], preferredId: string): string {
+  return wallets.find((w) => w.id === preferredId)?.id ?? wallets[0]?.id ?? 'cash';
+}
+
+function findOtherWallet(wallets: readonly Wallet[], excludeId: string): string {
+  return wallets.find((w) => w.id !== excludeId)?.id ?? '';
+}
+
+function findCategoryOrFallback(
+  categories: readonly Category[],
+  preferredId: string,
+  type: 'income' | 'expense',
+): string {
+  const exact = categories.find((c) => c.id === preferredId && c.type === type);
+  if (exact) return exact.id;
+  return categories.find((c) => c.type === type)?.id ?? '';
+}
+
+export function TransactionsTab({
+  today,
+  transactions,
+  categories,
+  wallets,
+  onAddTransaction,
+  onUpdateTransaction,
+  onDeleteTransaction,
+  onUpsertCategory,
+}: TransactionsTabProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const amountInputRef = useRef<HTMLInputElement>(null);
+
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [txType, setTxType] = useState<TransactionType>('expense');
+  const [amount, setAmount] = useState(0);
+  const [date, setDate] = useState(today);
+  const [time, setTime] = useState(() => getCurrentTimeHHMM());
+  const [walletId, setWalletId] = useState(() => findWalletOrFallback(wallets, 'cash'));
+  const [toWalletId, setToWalletId] = useState(() =>
+    findOtherWallet(wallets, findWalletOrFallback(wallets, 'cash')),
+  );
+  const [categoryId, setCategoryId] = useState(() =>
+    findCategoryOrFallback(categories, 'cat-operational', 'expense'),
+  );
+  const [note, setNote] = useState('');
+  const [dayStatus, setDayStatus] = useState<DayStatus | ''>('');
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
+  const [savedFeedback, setSavedFeedback] = useState('');
+
+  // Category bottom-sheet modal
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+
+  // History filters & delete confirmation
+  const [filter, setFilter] = useState<TransactionFilter>(DEFAULT_TRANSACTION_FILTER);
+  const [showDateRange, setShowDateRange] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const categoryById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories],
+  );
+  const walletById = useMemo(
+    () => new Map(wallets.map((w) => [w.id, w])),
+    [wallets],
+  );
+
+  const visibleCategories = useMemo(
+    () =>
+      txType === 'transfer'
+        ? []
+        : categories.filter((c) => c.type === txType),
+    [categories, txType],
+  );
+
+  const selectedCategory = categoryById.get(categoryId) ?? null;
+
+  const clampCheck = useMemo(
+    () =>
+      willClampWalletBalance(
+        wallets,
+        { type: txType, amount, walletId },
+        editingTx,
+      ),
+    [wallets, txType, amount, walletId, editingTx],
+  );
+
+  function switchType(nextType: TransactionType) {
+    setTxType(nextType);
+    setActivePresetId(null);
+    setFormError('');
+    if (nextType === 'transfer') {
+      const nextDest =
+        toWalletId && toWalletId !== walletId
+          ? toWalletId
+          : findOtherWallet(wallets, walletId);
+      setToWalletId(nextDest);
+      setDayStatus('');
+    } else {
+      const validCurrent = categories.some(
+        (c) => c.id === categoryId && c.type === nextType,
+      );
+      if (!validCurrent) {
+        const preferred = nextType === 'income' ? 'cat-shopee' : 'cat-operational';
+        setCategoryId(findCategoryOrFallback(categories, preferred, nextType));
+      }
+      if (nextType === 'expense') {
+        setDayStatus('');
+      }
+    }
+  }
+
+  function applyPreset(preset: QuickPreset) {
+    setEditingTx(null);
+    setActivePresetId(preset.id);
+    setTxType(preset.type);
+    setCategoryId(
+      findCategoryOrFallback(categories, preset.preferredCategoryId, preset.type),
+    );
+    setWalletId(findWalletOrFallback(wallets, preset.preferredWalletId));
+    setDate(today);
+    setTime(getCurrentTimeHHMM());
+    setNote(preset.note);
+    setDayStatus(preset.dayStatus ?? '');
+    setFormError('');
+    setSavedFeedback('');
+    amountInputRef.current?.focus();
+  }
+
+  function resetFormForNextEntry() {
+    setEditingTx(null);
+    setAmount(0);
+    setTime(getCurrentTimeHHMM());
+    setNote('');
+    setActivePresetId(null);
+    setFormError('');
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setFormError('');
+
+    if (amount <= 0) {
+      setFormError('Nominal transaksi harus lebih dari Rp0.');
+      return;
+    }
+    if (!date) {
+      setFormError('Tanggal wajib diisi.');
+      return;
+    }
+    const cleanTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+      ? time
+      : getCurrentTimeHHMM();
+
+    if (txType === 'transfer') {
+      if (!toWalletId || toWalletId === walletId) {
+        setFormError('Pilih dompet tujuan yang berbeda dari dompet asal.');
+        return;
+      }
+    } else if (!categoryId) {
+      setFormError('Pilih kategori transaksi terlebih dahulu.');
+      return;
+    }
+
+    const nextTx: Transaction = {
+      id: editingTx?.id ?? makeTransactionId(),
+      type: txType,
+      amount,
+      date,
+      time: cleanTime,
+      categoryId: txType === 'transfer' ? '' : categoryId,
+      walletId,
+      note: note.trim(),
+    };
+
+    if (txType === 'transfer') {
+      nextTx.toWalletId = toWalletId;
+    } else if (txType === 'income' && dayStatus) {
+      nextTx.dayStatus = dayStatus;
+    }
+
+    if (editingTx) {
+      onUpdateTransaction(editingTx.id, nextTx);
+      setSavedFeedback(`Transaksi diperbarui (${formatRupiah(amount)})`);
+    } else {
+      onAddTransaction(nextTx);
+      setSavedFeedback(`Transaksi tersimpan (${formatRupiah(amount)})`);
+    }
+
+    resetFormForNextEntry();
+  }
+
+  function handleEditTx(tx: Transaction) {
+    setEditingTx(tx);
+    setActivePresetId(null);
+    setTxType(tx.type);
+    setAmount(tx.amount);
+    setDate(tx.date);
+    setTime(tx.time);
+    setWalletId(tx.walletId);
+    setToWalletId(tx.toWalletId ?? findOtherWallet(wallets, tx.walletId));
+    setCategoryId(tx.categoryId);
+    setNote(tx.note);
+    setDayStatus(tx.dayStatus ?? '');
+    setFormError('');
+    setSavedFeedback('');
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function handleDeleteTx(txId: string) {
+    onDeleteTransaction(txId);
+    setConfirmDeleteId(null);
+    if (editingTx?.id === txId) {
+      resetFormForNextEntry();
+    }
+  }
+
+  const availableMonths = useMemo(
+    () => getTransactionAvailableMonths(transactions, today),
+    [transactions, today],
+  );
+
+  const filteredList = useMemo(
+    () => filterTransactions(transactions, filter, categories, wallets),
+    [transactions, filter, categories, wallets],
+  );
+
+  const groupedByDate = useMemo(
+    () => groupTransactionsByDate(filteredList),
+    [filteredList],
+  );
+
+  const filteredTotals = useMemo(
+    () => summarizeFilteredTransactions(filteredList),
+    [filteredList],
+  );
+
+  const hasActiveFilter =
+    filter.type !== 'all' ||
+    filter.categoryId !== 'ALL' ||
+    filter.walletId !== 'ALL' ||
+    filter.month !== 'ALL' ||
+    filter.dateFrom !== '' ||
+    filter.dateTo !== '' ||
+    filter.query.trim() !== '';
+
+  return (
+    <div className="space-y-5">
+      {/* Quick Preset 1-Tap Bar */}
+      <section aria-label="Preset Cepat 1-Tap">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-bold tracking-wide text-[#78716C] uppercase dark:text-stone-400">
+            Preset Cepat 1-Tap
+          </h2>
+          <span className="text-[11px] text-[#78716C] dark:text-stone-500">
+            Tap → isi nominal → simpan
+          </span>
+        </div>
+        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          {QUICK_PRESETS.map((preset) => {
+            const active = activePresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyPreset(preset)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-[0.98] ${
+                  active
+                    ? 'border-[#F97316] bg-[#F97316] text-white shadow-xs'
+                    : 'border-[#F3E8DE] bg-white text-[#1C1917] hover:border-[#F97316]/50 hover:bg-[#FFF7ED] dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200 dark:hover:bg-[#29231F]'
+                }`}
+              >
+                <CategoryIcon name={preset.icon} className="h-3.5 w-3.5" />
+                <span>{preset.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Form Input Transaksi */}
+      <form
+        ref={formRef}
+        onSubmit={handleSubmit}
+        className="rounded-2xl border border-[#F3E8DE] bg-white p-4 shadow-xs dark:border-[#332B26] dark:bg-[#1F1B18]"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-[#1C1917] dark:text-stone-100">
+            {editingTx ? 'Edit Transaksi' : 'Catat Transaksi'}
+          </h2>
+          {editingTx && (
+            <button
+              type="button"
+              onClick={resetFormForNextEntry}
+              className="rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-xs font-semibold text-[#F97316] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:bg-orange-950/40 dark:text-[#FB923C]"
+            >
+              Batal Edit
+            </button>
+          )}
+        </div>
+
+        {/* Toggle Pemasukan / Pengeluaran / Pindah Saldo */}
+        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] p-1 dark:border-[#332B26] dark:bg-[#161311]">
+          {([
+            { id: 'income', label: 'Pemasukan', activeClass: 'bg-emerald-600 text-white' },
+            { id: 'expense', label: 'Pengeluaran', activeClass: 'bg-red-600 text-white' },
+            { id: 'transfer', label: 'Pindah Saldo', activeClass: 'bg-[#F97316] text-white' },
+          ] as const).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => switchType(tab.id)}
+              className={`rounded-lg py-2 text-xs font-bold transition active:scale-[0.98] ${
+                txType === tab.id
+                  ? `${tab.activeClass} shadow-xs`
+                  : 'text-[#78716C] hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4 space-y-4">
+          {/* Input Nominal Besar */}
+          <div>
+            <label htmlFor="tx-amount" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
+              Nominal
+            </label>
+            <div className="relative mt-1">
+              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-bold text-[#78716C]">
+                Rp
+              </span>
+              <input
+                ref={amountInputRef}
+                id="tx-amount"
+                type="text"
+                inputMode="numeric"
+                value={formatInputRupiah(amount)}
+                onChange={(e) => {
+                  setAmount(parseRupiahInput(e.target.value));
+                  setFormError('');
+                }}
+                placeholder="0"
+                className={`tabular-nums w-full rounded-2xl border border-[#F3E8DE] bg-[#FFFBF7] py-3.5 pr-4 pl-11 text-2xl font-extrabold placeholder:text-[#78716C]/50 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:focus:border-[#FB923C] ${
+                  txType === 'income'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : txType === 'expense'
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-[#F97316] dark:text-[#FB923C]'
+                }`}
+              />
+            </div>
+          </div>
+
+          {/* Tanggal & Jam */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor="tx-date" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+                Tanggal
+              </label>
+              <input
+                id="tx-date"
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+              />
+            </div>
+            <div>
+              <label htmlFor="tx-time" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+                Jam
+              </label>
+              <input
+                id="tx-time"
+                type="time"
+                required
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className="tabular-nums mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+              />
+            </div>
+          </div>
+
+          {/* Pemilih Dompet (& Dompet Tujuan jika transfer) */}
+          <div className={txType === 'transfer' ? 'grid grid-cols-2 gap-2.5' : ''}>
+            <div>
+              <label htmlFor="tx-wallet" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+                {txType === 'transfer' ? 'Dari Dompet' : 'Dompet'}
+              </label>
+              <select
+                id="tx-wallet"
+                value={walletId}
+                onChange={(e) => {
+                  const nextFrom = e.target.value;
+                  setWalletId(nextFrom);
+                  if (txType === 'transfer' && nextFrom === toWalletId) {
+                    setToWalletId(findOtherWallet(wallets, nextFrom));
+                  }
+                }}
+                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+              >
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({formatRupiah(w.balance)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {txType === 'transfer' && (
+              <div>
+                <label htmlFor="tx-to-wallet" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+                  Ke Dompet Tujuan
+                </label>
+                <select
+                  id="tx-to-wallet"
+                  value={toWalletId}
+                  onChange={(e) => setToWalletId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                >
+                  {wallets
+                    .filter((w) => w.id !== walletId)
+                    .map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({formatRupiah(w.balance)})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* Gentle low-balance clamp warning */}
+          {clampCheck.clamped && (
+            <p
+              role="alert"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              Saldo <strong>{clampCheck.walletName}</strong> saat ini{' '}
+              <span className="tabular-nums font-bold">{formatRupiah(clampCheck.available)}</span>{' '}
+              (kurang <span className="tabular-nums font-bold">{formatRupiah(clampCheck.shortage)}</span>).
+              Jika disimpan, saldo dompet otomatis menjadi Rp0.
+            </p>
+          )}
+
+          {/* Pemilih Kategori dengan Icon + Tambah/Edit Custom */}
+          {txType !== 'transfer' && (
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#78716C] dark:text-stone-300">
+                  Kategori
+                </span>
+                <div className="flex items-center gap-2">
+                  {selectedCategory && selectedCategory.type === txType && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCategory(selectedCategory);
+                        setCatModalOpen(true);
+                      }}
+                      className="text-[11px] font-semibold text-[#78716C] transition hover:text-[#F97316] active:scale-[0.98] dark:text-stone-400 dark:hover:text-[#FB923C]"
+                    >
+                      Edit Terpilih
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCategory(null);
+                      setCatModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#F97316] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
+                  >
+                    <PlusIcon className="h-3 w-3" />
+                    Kategori
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                {visibleCategories.map((cat) => {
+                  const active = cat.id === categoryId;
+                  const style = CATEGORY_COLOR_STYLES[cat.color];
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCategoryId(cat.id)}
+                      className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition active:scale-[0.98] ${
+                        active
+                          ? 'border-[#F97316] bg-[#FFF7ED] text-[#1C1917] shadow-xs dark:border-[#FB923C] dark:bg-orange-950/40 dark:text-stone-100'
+                          : 'border-[#F3E8DE] bg-[#FFFBF7] text-[#1C1917] hover:bg-[#FFF7ED]/70 dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-300'
+                      }`}
+                    >
+                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${style.badge}`}>
+                        <CategoryIcon name={cat.icon} className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="truncate">{cat.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Optional Day Status on Income (for active work days & merintis tracking) */}
+          {txType === 'income' && (
+            <div>
+              <label htmlFor="tx-day-status" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+                Status Hari Kerja (Opsional)
+              </label>
+              <select
+                id="tx-day-status"
+                value={dayStatus}
+                onChange={(e) => setDayStatus(e.target.value as DayStatus | '')}
+                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+              >
+                <option value="">Tanpa status hari</option>
+                {DAY_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Catatan */}
+          <div>
+            <label htmlFor="tx-note" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+              Catatan
+            </label>
+            <input
+              id="tx-note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Mis. Isi Pertalite, makan siang, pindah ke brankas..."
+              className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-sm text-[#1C1917] placeholder:text-[#78716C]/60 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+            />
+          </div>
+
+          {formError && (
+            <p className="text-xs font-semibold text-red-600 dark:text-red-400">{formError}</p>
+          )}
+
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-[#F97316] py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#EA580C] active:scale-[0.98]"
+          >
+            {editingTx ? 'Perbarui Transaksi' : 'Simpan Transaksi'}
+          </button>
+
+          {savedFeedback && (
+            <p role="status" className="text-center text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              ✓ {savedFeedback}
+            </p>
+          )}
+        </div>
+      </form>
+
+      {/* Riwayat Keseluruhan (All-Time History) */}
+      <section aria-label="Riwayat Transaksi" className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-[#1C1917] dark:text-stone-100">
+            Riwayat Transaksi ({filteredTotals.count})
+          </h2>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilter(DEFAULT_TRANSACTION_FILTER);
+                setShowDateRange(false);
+              }}
+              className="text-xs font-bold text-[#F97316] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
+            >
+              Reset Filter
+            </button>
+          )}
+        </div>
+
+        {/* Type Filter Pills */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {([
+            { id: 'all', label: 'Semua' },
+            { id: 'income', label: 'Masuk' },
+            { id: 'expense', label: 'Keluar' },
+            { id: 'transfer', label: 'Transfer' },
+          ] as const).map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setFilter((prev) => ({ ...prev, type: pill.id }))}
+              className={`rounded-xl border py-1.5 text-xs font-bold transition active:scale-[0.98] ${
+                filter.type === pill.id
+                  ? 'border-[#F97316] bg-[#F97316] text-white'
+                  : 'border-[#F3E8DE] bg-white text-[#78716C] hover:bg-[#FFF7ED] dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-300'
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Search */}
+        <input
+          type="search"
+          value={filter.query}
+          onChange={(e) => setFilter((prev) => ({ ...prev, query: e.target.value }))}
+          placeholder="Cari catatan, kategori, dompet..."
+          className="w-full rounded-xl border border-[#F3E8DE] bg-white px-3 py-2 text-sm text-[#1C1917] placeholder:text-[#78716C]/70 focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-100"
+        />
+
+        {/* Month, Category, Wallet Filters */}
+        <div className="grid grid-cols-3 gap-1.5">
+          <select
+            aria-label="Filter bulan"
+            value={filter.month}
+            onChange={(e) => setFilter((prev) => ({ ...prev, month: e.target.value }))}
+            className="rounded-xl border border-[#F3E8DE] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+          >
+            <option value="ALL">Semua Bulan</option>
+            {availableMonths.map((month) => (
+              <option key={month} value={month}>
+                {formatMonthLabel(month)}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter kategori"
+            value={filter.categoryId}
+            onChange={(e) => setFilter((prev) => ({ ...prev, categoryId: e.target.value }))}
+            className="rounded-xl border border-[#F3E8DE] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+          >
+            <option value="ALL">Semua Kategori</option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter dompet"
+            value={filter.walletId}
+            onChange={(e) => setFilter((prev) => ({ ...prev, walletId: e.target.value }))}
+            className="rounded-xl border border-[#F3E8DE] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+          >
+            <option value="ALL">Semua Dompet</option>
+            {wallets.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Optional Date Range Toggle */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowDateRange((v) => !v)}
+            className="text-[11px] font-semibold text-[#78716C] transition hover:text-[#F97316] dark:text-stone-400 dark:hover:text-[#FB923C]"
+          >
+            {showDateRange || filter.dateFrom || filter.dateTo
+              ? '▾ Sembunyikan Rentang Tanggal'
+              : '▸ Filter Rentang Tanggal'}
+          </button>
+          {(showDateRange || filter.dateFrom || filter.dateTo) && (
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <input
+                type="date"
+                aria-label="Dari tanggal"
+                value={filter.dateFrom}
+                onChange={(e) => setFilter((prev) => ({ ...prev, dateFrom: e.target.value }))}
+                className="rounded-xl border border-[#F3E8DE] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+              />
+              <input
+                type="date"
+                aria-label="Sampai tanggal"
+                value={filter.dateTo}
+                onChange={(e) => setFilter((prev) => ({ ...prev, dateTo: e.target.value }))}
+                className="rounded-xl border border-[#F3E8DE] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Filtered Totals Strip */}
+        {filteredTotals.count > 0 && (
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#F3E8DE] bg-white p-2.5 text-center dark:border-[#332B26] dark:bg-[#1F1B18]">
+            <div>
+              <span className="block text-[11px] text-[#78716C] dark:text-stone-400">Masuk</span>
+              <span className="tabular-nums text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                {formatRupiah(filteredTotals.totalIncome)}
+              </span>
+            </div>
+            <div>
+              <span className="block text-[11px] text-[#78716C] dark:text-stone-400">Keluar</span>
+              <span className="tabular-nums text-xs font-bold text-red-600 dark:text-red-400">
+                {formatRupiah(filteredTotals.totalExpense)}
+              </span>
+            </div>
+            <div>
+              <span className="block text-[11px] text-[#78716C] dark:text-stone-400">Netto</span>
+              <span
+                className={`tabular-nums text-xs font-bold ${
+                  filteredTotals.net >= 0
+                    ? 'text-[#1C1917] dark:text-stone-100'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {formatRupiah(filteredTotals.net)}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Date-Grouped All-Time List */}
+        {groupedByDate.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[#E7D7C9] bg-white/70 p-6 text-center dark:border-[#332B26] dark:bg-[#1F1B18]/60">
+            <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
+              Belum ada transaksi
+            </p>
+            <p className="mt-1 text-xs text-[#78716C] dark:text-stone-400">
+              {hasActiveFilter
+                ? 'Coba ubah atau reset filter di atas.'
+                : 'Tap salah satu Preset Cepat di atas untuk mulai mencatat.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {groupedByDate.map((group) => (
+              <div key={group.date} className="space-y-2">
+                <div className="flex items-center justify-between px-1 text-xs">
+                  <span className="font-bold text-[#1C1917] dark:text-stone-200">
+                    {formatIndonesianDate(group.date)}
+                  </span>
+                  <span className="tabular-nums text-[11px] font-semibold text-[#78716C] dark:text-stone-400">
+                    {group.totalIncome > 0 && (
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        +{formatRupiah(group.totalIncome)}
+                      </span>
+                    )}
+                    {group.totalIncome > 0 && group.totalExpense > 0 && ' · '}
+                    {group.totalExpense > 0 && (
+                      <span className="text-red-600 dark:text-red-400">
+                        -{formatRupiah(group.totalExpense)}
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[#F3E8DE] overflow-hidden rounded-2xl border border-[#F3E8DE] bg-white shadow-xs dark:divide-[#332B26] dark:border-[#332B26] dark:bg-[#1F1B18]">
+                  {group.transactions.map((tx) => {
+                    const cat = categoryById.get(tx.categoryId);
+                    const fromWallet = walletById.get(tx.walletId)?.name ?? tx.walletId;
+                    const toWallet = tx.toWalletId
+                      ? (walletById.get(tx.toWalletId)?.name ?? tx.toWalletId)
+                      : '';
+                    const isConfirming = confirmDeleteId === tx.id;
+                    const catStyle = cat
+                      ? CATEGORY_COLOR_STYLES[cat.color]
+                      : CATEGORY_COLOR_STYLES.orange;
+
+                    return (
+                      <article key={tx.id} className="p-3">
+                        <div className="flex items-start gap-2.5">
+                          <span
+                            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                              tx.type === 'transfer'
+                                ? 'bg-[#FFEDD5] text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]'
+                                : catStyle.badge
+                            }`}
+                          >
+                            {tx.type === 'transfer' ? (
+                              <TransferIcon className="h-4 w-4" />
+                            ) : (
+                              <CategoryIcon name={cat?.icon ?? 'tag'} className="h-4 w-4" />
+                            )}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-bold text-[#1C1917] dark:text-stone-100">
+                                  {tx.type === 'transfer'
+                                    ? `${fromWallet} → ${toWallet}`
+                                    : (cat?.name ?? 'Kategori')}
+                                </p>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#78716C] dark:text-stone-400">
+                                  <span className="tabular-nums">{tx.time}</span>
+                                  <span>·</span>
+                                  <span>
+                                    {tx.type === 'transfer' ? 'Transfer' : fromWallet}
+                                  </span>
+                                  {tx.dayStatus && (
+                                    <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C] dark:bg-orange-950/50 dark:text-[#FB923C]">
+                                      {tx.dayStatus}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <p
+                                className={`tabular-nums shrink-0 text-sm font-extrabold ${
+                                  tx.type === 'income'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : tx.type === 'expense'
+                                      ? 'text-red-600 dark:text-red-400'
+                                      : 'text-[#F97316] dark:text-[#FB923C]'
+                                }`}
+                              >
+                                {tx.type === 'income'
+                                  ? '+'
+                                  : tx.type === 'expense'
+                                    ? '-'
+                                    : ''}
+                                {formatRupiah(tx.amount)}
+                              </p>
+                            </div>
+
+                            {tx.note && (
+                              <p className="mt-1 text-xs text-[#78716C] dark:text-stone-300">
+                                {tx.note}
+                              </p>
+                            )}
+
+                            <div className="mt-2 flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleEditTx(tx)}
+                                className="rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#F97316] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-[#FB923C] dark:hover:bg-orange-950/40"
+                              >
+                                Edit
+                              </button>
+                              {isConfirming ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTx(tx.id)}
+                                    className="rounded-lg bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white transition hover:bg-red-700 active:scale-[0.98]"
+                                  >
+                                    Yakin Hapus?
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-[#78716C] hover:bg-[#FFF7ED] dark:text-stone-400"
+                                  >
+                                    Batal
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(tx.id)}
+                                  className="rounded-lg px-2 py-0.5 text-[11px] font-semibold text-red-600 transition hover:bg-red-50 active:scale-[0.98] dark:text-red-400 dark:hover:bg-red-950/40"
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {catModalOpen && txType !== 'transfer' && (
+        <CategoryModal
+          initialType={txType}
+          editingCategory={editingCategory}
+          onSave={(input) => {
+            onUpsertCategory(input);
+          }}
+          onClose={() => {
+            setCatModalOpen(false);
+            setEditingCategory(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}

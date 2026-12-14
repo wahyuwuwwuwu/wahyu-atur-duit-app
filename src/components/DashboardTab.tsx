@@ -17,7 +17,7 @@ interface DashboardTabProps {
   data: AppData;
   summary: FinanceSummary;
   today: string;
-  onNavigate: (tab: 'jurnal' | 'target' | 'dompet') => void;
+  onNavigate: (tab: 'transaksi' | 'target' | 'dompet') => void;
 }
 
 function walletBadgeMeta(status: ReconciliationStatus, diff: number): {
@@ -143,7 +143,7 @@ export function DashboardTab({ data, summary, today, onNavigate }: DashboardTabP
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('jurnal')}
+            onClick={() => onNavigate('transaksi')}
             className="shrink-0 rounded-xl bg-white/20 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition hover:bg-white/30 active:scale-[0.98]"
           >
             + Catat Hari Ini
@@ -212,7 +212,7 @@ export function DashboardTab({ data, summary, today, onNavigate }: DashboardTabP
 
         <button
           type="button"
-          onClick={() => onNavigate('jurnal')}
+          onClick={() => onNavigate('transaksi')}
           className="rounded-2xl border border-[#F3E8DE] bg-white p-3.5 text-left shadow-xs transition hover:border-[#F97316]/50 active:scale-[0.98] dark:border-[#332B26] dark:bg-[#1F1B18] dark:hover:border-[#FB923C]/50"
         >
           <p className="text-[11px] font-semibold text-[#78716C] dark:text-stone-400">

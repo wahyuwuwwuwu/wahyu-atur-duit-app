@@ -4,6 +4,7 @@ import { formatInputRupiah, getTodayIsoDate, parseRupiahInput } from '../utils/j
 import {
   exportAppDataToJson,
   exportDailyLogsToCsv,
+  exportTransactionsToCsv,
   exportUnexpectedExpensesToCsv,
   getBackupFilename,
   parseAndValidateImportJson,
@@ -125,6 +126,14 @@ export function SettingsModal({
       message: `Backup dipulihkan (${pendingRestore.data.transactions.length} transaksi, ${pendingRestore.data.targets.length} target).`,
     });
     setPendingRestore(null);
+  }
+
+  function handleExportTransactionsCsv() {
+    const today = getTodayIsoDate();
+    const filename = `wahyu-finansial-transaksi-${today}.csv`;
+    const csv = exportTransactionsToCsv(data.transactions, data.categories, data.wallets);
+    downloadTextFile(filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    setBackupStatus({ kind: 'success', message: `CSV Transaksi diunduh: ${filename}` });
   }
 
   function handleExportDailyCsv() {
@@ -306,6 +315,14 @@ export function SettingsModal({
               </div>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={handleExportTransactionsCsv}
+            className="mt-2 w-full rounded-xl border border-[#F3E8DE] bg-[#FFF7ED] px-3 py-2 text-xs font-bold text-[#EA580C] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-[#FB923C]"
+          >
+            Export CSV Transaksi ({data.transactions.length})
+          </button>
 
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button
