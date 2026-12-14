@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { DashboardTab } from './components/DashboardTab';
 import {
   HomeIcon,
   JournalIcon,
@@ -10,9 +11,20 @@ import { JournalTab } from './components/JournalTab';
 import { SettingsModal } from './components/SettingsModal';
 import { TargetTab } from './components/TargetTab';
 import { WalletTab } from './components/WalletTab';
-import type { AppData, AppSettings, DailyLog, UnexpectedExpense } from './types';
+import type {
+  AppData,
+  AppSettings,
+  DailyLog,
+  UnexpectedExpense,
+  ValidationResult,
+} from './types';
 import { calculateFinanceSummary } from './utils/finance';
-import { formatLocalIsoTimestamp, loadAppData, saveAppData } from './utils/storage';
+import {
+  formatLocalIsoTimestamp,
+  importAppDataFromJson,
+  loadAppData,
+  saveAppData,
+} from './utils/storage';
 import {
   deleteTarget,
   moveTargetOrder,
@@ -43,33 +55,9 @@ function TabIcon({ id }: { id: TabId }) {
   }
 }
 
-function PlaceholderTab({
-  title,
-  description,
-  onGoToJournal,
-}: {
-  title: string;
-  description: string;
-  onGoToJournal: () => void;
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs dark:border-slate-700 dark:bg-slate-800">
-      <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{title}</h2>
-      <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{description}</p>
-      <button
-        type="button"
-        onClick={onGoToJournal}
-        className="mt-4 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
-      >
-        Buka Jurnal Harian
-      </button>
-    </div>
-  );
-}
-
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadAppData());
-  const [activeTab, setActiveTab] = useState<TabId>('jurnal');
+  const [activeTab, setActiveTab] = useState<TabId>('beranda');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const financeSummary = useMemo(() => calculateFinanceSummary(data), [data]);
@@ -88,6 +76,14 @@ export default function App() {
 
   function handleSaveSettings(nextSettings: AppSettings) {
     updateData((prev) => ({ ...prev, settings: nextSettings }));
+  }
+
+  function handleImportJson(jsonText: string): ValidationResult<AppData> {
+    const result = importAppDataFromJson(jsonText);
+    if (result.ok) {
+      setData(result.data);
+    }
+    return result;
   }
 
   function handleSaveDay(log: DailyLog, expensesForDate: UnexpectedExpense[]) {
@@ -163,7 +159,7 @@ export default function App() {
     }));
   }
 
-  const activeTabLabel = TABS.find((t) => t.id === activeTab)?.label ?? 'Jurnal';
+  const activeTabLabel = TABS.find((t) => t.id === activeTab)?.label ?? 'Beranda';
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -190,6 +186,13 @@ export default function App() {
 
         {/* Main Content */}
         <main className="flex-1 px-4 pt-4 pb-24">
+          {activeTab === 'beranda' && (
+            <DashboardTab
+              data={data}
+              summary={financeSummary}
+              onNavigate={(tab) => setActiveTab(tab)}
+            />
+          )}
           {activeTab === 'jurnal' && (
             <JournalTab
               dailyTarget={data.settings.dailyTarget}
@@ -214,13 +217,6 @@ export default function App() {
               wallets={data.wallets}
               availableBalance={financeSummary.availableBalance}
               onUpdateWallet={handleUpdateWallet}
-            />
-          )}
-          {activeTab === 'beranda' && (
-            <PlaceholderTab
-              title="Beranda (Dashboard)"
-              description="Ringkasan Saldo Tersedia, grafik tren harian, dan target terdekat akan dibangun di tahap berikutnya."
-              onGoToJournal={() => setActiveTab('jurnal')}
             />
           )}
         </main>
@@ -256,8 +252,9 @@ export default function App() {
 
         {settingsOpen && (
           <SettingsModal
-            settings={data.settings}
-            onSave={handleSaveSettings}
+            data={data}
+            onSaveSettings={handleSaveSettings}
+            onImportJson={handleImportJson}
             onClose={() => setSettingsOpen(false)}
           />
         )}

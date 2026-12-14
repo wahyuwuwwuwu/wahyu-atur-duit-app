@@ -1,23 +1,107 @@
-import { useState, type FormEvent } from 'react';
-import type { AppSettings, ThemeMode } from '../types';
-import { formatInputRupiah, parseRupiahInput } from '../utils/journal';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import type { AppData, AppSettings, ThemeMode, ValidationResult } from '../types';
+import { formatInputRupiah, getTodayIsoDate, parseRupiahInput } from '../utils/journal';
+import {
+  exportAppDataToJson,
+  exportDailyLogsToCsv,
+  exportUnexpectedExpensesToCsv,
+  getBackupFilename,
+} from '../utils/storage';
 import { CloseIcon } from './Icons';
 
 interface SettingsModalProps {
-  settings: AppSettings;
-  onSave: (next: AppSettings) => void;
+  data: AppData;
+  onSaveSettings: (next: AppSettings) => void;
+  onImportJson: (jsonText: string) => ValidationResult<AppData>;
   onClose: () => void;
 }
 
-export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps) {
-  const [dailyTarget, setDailyTarget] = useState(settings.dailyTarget);
-  const [targetActiveDays, setTargetActiveDays] = useState(settings.targetActiveDays);
-  const [theme, setTheme] = useState<ThemeMode>(settings.theme);
+function downloadTextFile(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function SettingsModal({
+  data,
+  onSaveSettings,
+  onImportJson,
+  onClose,
+}: SettingsModalProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [dailyTarget, setDailyTarget] = useState(data.settings.dailyTarget);
+  const [targetActiveDays, setTargetActiveDays] = useState(data.settings.targetActiveDays);
+  const [theme, setTheme] = useState<ThemeMode>(data.settings.theme);
+  const [backupStatus, setBackupStatus] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    onSave({ dailyTarget, targetActiveDays, theme });
+    onSaveSettings({ dailyTarget, targetActiveDays, theme });
     onClose();
+  }
+
+  function handleExportJson() {
+    const filename = getBackupFilename();
+    const json = exportAppDataToJson(data);
+    downloadTextFile(filename, json, 'application/json;charset=utf-8');
+    setBackupStatus({ kind: 'success', message: `Backup diunduh: ${filename}` });
+  }
+
+  async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const result = onImportJson(text);
+      if (!result.ok) {
+        setBackupStatus({
+          kind: 'error',
+          message: `Import ditolak: ${result.error} Data lama tetap aman.`,
+        });
+        return;
+      }
+
+      setDailyTarget(result.data.settings.dailyTarget);
+      setTargetActiveDays(result.data.settings.targetActiveDays);
+      setTheme(result.data.settings.theme);
+      setBackupStatus({
+        kind: 'success',
+        message: `Backup dipulihkan (${result.data.dailyLogs.length} jurnal, ${result.data.targets.length} target).`,
+      });
+    } catch {
+      setBackupStatus({
+        kind: 'error',
+        message: 'Gagal membaca file backup. Data lama tetap aman.',
+      });
+    }
+  }
+
+  function handleExportDailyCsv() {
+    const today = getTodayIsoDate();
+    const filename = `wahyu-atur-duit-jurnal-${today}.csv`;
+    const csv = exportDailyLogsToCsv(data.dailyLogs, data.settings.dailyTarget);
+    downloadTextFile(filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    setBackupStatus({ kind: 'success', message: `CSV Jurnal diunduh: ${filename}` });
+  }
+
+  function handleExportUnexpectedCsv() {
+    const today = getTodayIsoDate();
+    const filename = `wahyu-atur-duit-mendadak-${today}.csv`;
+    const csv = exportUnexpectedExpensesToCsv(data.unexpectedExpenses);
+    downloadTextFile(filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+    setBackupStatus({ kind: 'success', message: `CSV Mendadak diunduh: ${filename}` });
   }
 
   return (
@@ -29,12 +113,12 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[456px] rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-800"
+        className="max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-800"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
           <h2 id="settings-title" className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Pengaturan
+            Pengaturan &amp; Backup
           </h2>
           <button
             type="button"
@@ -46,6 +130,7 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
           </button>
         </div>
 
+        {/* Parameter & Tema */}
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
             <label htmlFor="setting-daily-target" className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -107,22 +192,80 @@ export function SettingsModal({ settings, onSave, onClose }: SettingsModalProps)
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700"
+          >
+            Simpan Pengaturan
+          </button>
+        </form>
+
+        {/* Backup JSON & Export CSV */}
+        <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
+          <h3 className="text-xs font-bold tracking-wide text-slate-600 uppercase dark:text-slate-300">
+            Backup &amp; Export Data
+          </h3>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Data tersimpan 100% lokal di browser. Simpan backup JSON secara berkala.
+          </p>
+
+          <div className="mt-3 grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+              onClick={handleExportJson}
+              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
             >
-              Batal
+              Export JSON
             </button>
+
             <button
-              type="submit"
-              className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
             >
-              Simpan
+              Import JSON
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleFileChange}
+              className="hidden"
+              aria-label="Pilih file backup JSON"
+            />
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleExportDailyCsv}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300"
+            >
+              CSV Jurnal Harian
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportUnexpectedCsv}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300"
+            >
+              CSV Mendadak
             </button>
           </div>
-        </form>
+
+          {backupStatus && (
+            <p
+              role="status"
+              className={`mt-3 rounded-xl px-3 py-2 text-xs font-semibold ${
+                backupStatus.kind === 'success'
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  : 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+              }`}
+            >
+              {backupStatus.message}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );
