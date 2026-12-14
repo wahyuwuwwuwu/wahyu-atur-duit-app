@@ -474,6 +474,7 @@ export function TargetTab({
                           onClick={() => {
                             onDeleteTarget(target.id);
                             setConfirmDeleteId(null);
+                            if (editingId === target.id) closeForm();
                           }}
                           className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-red-700"
                         >

@@ -16,13 +16,13 @@ import {
   formatMonthLabel,
   getAvailableMonths,
   getIndonesianDayName,
-  getTodayIsoDate,
   parseRupiahInput,
 } from '../utils/journal';
 import { PlusIcon, TrashIcon } from './Icons';
 
 interface JournalTabProps {
   dailyTarget: number;
+  today: string;
   dailyLogs: readonly DailyLog[];
   unexpectedExpenses: readonly UnexpectedExpense[];
   onSaveDay: (log: DailyLog, expensesForDate: UnexpectedExpense[]) => void;
@@ -94,12 +94,12 @@ function MoneyField({ id, label, value, onChange, placeholder = '0' }: MoneyFiel
 
 export function JournalTab({
   dailyTarget,
+  today,
   dailyLogs,
   unexpectedExpenses,
   onSaveDay,
   onDeleteDay,
 }: JournalTabProps) {
-  const today = useMemo(() => getTodayIsoDate(), []);
   const formTopRef = useRef<HTMLFormElement>(null);
 
   const initialLog = dailyLogs.find((l) => l.date === today) ?? null;

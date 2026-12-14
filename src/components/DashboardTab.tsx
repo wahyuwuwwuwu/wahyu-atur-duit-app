@@ -11,11 +11,12 @@ import {
   calculateWalletReconciliation,
   formatRupiah,
 } from '../utils/finance';
-import { formatIndonesianDate, getTodayIsoDate } from '../utils/journal';
+import { formatIndonesianDate } from '../utils/journal';
 
 interface DashboardTabProps {
   data: AppData;
   summary: FinanceSummary;
+  today: string;
   onNavigate: (tab: 'jurnal' | 'target' | 'dompet') => void;
 }
 
@@ -69,8 +70,7 @@ function targetStatusMeta(status: TargetAllocationStatus): {
   }
 }
 
-export function DashboardTab({ data, summary, onNavigate }: DashboardTabProps) {
-  const today = useMemo(() => getTodayIsoDate(), []);
+export function DashboardTab({ data, summary, today, onNavigate }: DashboardTabProps) {
   const [trendDays, setTrendDays] = useState<7 | 14>(7);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 

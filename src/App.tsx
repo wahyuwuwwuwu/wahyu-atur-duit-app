@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DashboardTab } from './components/DashboardTab';
 import {
   HomeIcon,
@@ -16,13 +16,12 @@ import type {
   AppSettings,
   DailyLog,
   UnexpectedExpense,
-  ValidationResult,
 } from './types';
 import { calculateFinanceSummary } from './utils/finance';
+import { getTodayIsoDate } from './utils/journal';
 import {
   formatLocalIsoTimestamp,
-  importAppDataFromJson,
-  loadAppData,
+  loadAppDataWithStatus,
   saveAppData,
 } from './utils/storage';
 import {
@@ -56,9 +55,18 @@ function TabIcon({ id }: { id: TabId }) {
 }
 
 export default function App() {
-  const [data, setData] = useState<AppData>(() => loadAppData());
+  const initialLoad = useMemo(() => loadAppDataWithStatus(), []);
+  const [data, setData] = useState<AppData>(initialLoad.data);
+  const dataRef = useRef<AppData>(initialLoad.data);
+  const [dataRevision, setDataRevision] = useState(0);
   const [activeTab, setActiveTab] = useState<TabId>('beranda');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [today, setToday] = useState(() => getTodayIsoDate());
+  const [storageWarning, setStorageWarning] = useState<string | null>(
+    initialLoad.recoveredFromCorruption
+      ? 'Data lama di browser rusak dan dicadangkan otomatis sebelum reset ke data awal. Pulihkan dari backup JSON jika ada.'
+      : null,
+  );
 
   const financeSummary = useMemo(() => calculateFinanceSummary(data), [data]);
 
@@ -66,22 +74,48 @@ export default function App() {
     document.documentElement.classList.toggle('dark', data.settings.theme === 'dark');
   }, [data.settings.theme]);
 
-  function updateData(updater: (prev: AppData) => AppData) {
-    setData((prev) => {
-      const next = updater(prev);
+  useEffect(() => {
+    function syncToday() {
+      const current = getTodayIsoDate();
+      setToday((prev) => (prev === current ? prev : current));
+    }
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', syncToday);
+    return () => {
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', syncToday);
+    };
+  }, []);
+
+  function commitData(next: AppData): { ok: true } | { ok: false; error: string } {
+    try {
       saveAppData(next);
-      return next;
-    });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan ke penyimpanan lokal browser.';
+      setStorageWarning(`Gagal menyimpan data: ${message}`);
+      return { ok: false, error: message };
+    }
+    dataRef.current = next;
+    setData(next);
+    setStorageWarning(null);
+    return { ok: true };
+  }
+
+  function updateData(updater: (prev: AppData) => AppData) {
+    commitData(updater(dataRef.current));
   }
 
   function handleSaveSettings(nextSettings: AppSettings) {
     updateData((prev) => ({ ...prev, settings: nextSettings }));
   }
 
-  function handleImportJson(jsonText: string): ValidationResult<AppData> {
-    const result = importAppDataFromJson(jsonText);
+  function handleConfirmImport(nextData: AppData) {
+    const result = commitData(nextData);
     if (result.ok) {
-      setData(result.data);
+      setDataRevision((r) => r + 1);
     }
     return result;
   }
@@ -184,18 +218,37 @@ export default function App() {
           </button>
         </header>
 
+        {storageWarning && (
+          <div
+            role="alert"
+            className="mx-4 mt-3 flex items-start justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+          >
+            <span>{storageWarning}</span>
+            <button
+              type="button"
+              onClick={() => setStorageWarning(null)}
+              className="shrink-0 font-bold underline"
+            >
+              Tutup
+            </button>
+          </div>
+        )}
+
         {/* Main Content */}
         <main className="flex-1 px-4 pt-4 pb-24">
           {activeTab === 'beranda' && (
             <DashboardTab
               data={data}
               summary={financeSummary}
+              today={today}
               onNavigate={(tab) => setActiveTab(tab)}
             />
           )}
           {activeTab === 'jurnal' && (
             <JournalTab
+              key={dataRevision}
               dailyTarget={data.settings.dailyTarget}
+              today={today}
               dailyLogs={data.dailyLogs}
               unexpectedExpenses={data.unexpectedExpenses}
               onSaveDay={handleSaveDay}
@@ -254,7 +307,7 @@ export default function App() {
           <SettingsModal
             data={data}
             onSaveSettings={handleSaveSettings}
-            onImportJson={handleImportJson}
+            onConfirmImport={handleConfirmImport}
             onClose={() => setSettingsOpen(false)}
           />
         )}

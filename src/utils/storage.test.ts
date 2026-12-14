@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppData, DailyLog, UnexpectedExpense } from '../types';
 import {
+  CORRUPTED_BACKUP_KEY,
   createDefaultAppData,
   exportAppDataToJson,
   exportDailyLogsToCsv,
@@ -8,6 +9,7 @@ import {
   getBackupFilename,
   importAppDataFromJson,
   loadAppData,
+  loadAppDataWithStatus,
   parseAndValidateImportJson,
   saveAppData,
   STORAGE_KEY,
@@ -107,13 +109,15 @@ describe('createDefaultAppData & localStorage persistence', () => {
     expect(loaded).toEqual(SCHEMA_EXAMPLE_PAYLOAD);
   });
 
-  it('falls back to default data if stored value is corrupted without wiping raw entry', () => {
+  it('falls back to default data if stored value is corrupted and preserves backup copy', () => {
     const storage = createMemoryStorage();
     storage.setItem(STORAGE_KEY, '{corrupted json');
 
-    const loaded = loadAppData(storage);
-    expect(loaded.targets).toHaveLength(16);
+    const loaded = loadAppDataWithStatus(storage);
+    expect(loaded.recoveredFromCorruption).toBe(true);
+    expect(loaded.data.targets).toHaveLength(16);
     expect(storage.getItem(STORAGE_KEY)).toBe('{corrupted json');
+    expect(storage.getItem(CORRUPTED_BACKUP_KEY)).toBe('{corrupted json');
   });
 
   it('throws on saveAppData if data violates schema rules', () => {
@@ -174,6 +178,10 @@ describe('validateAppData & JSON import/export', () => {
     const dupTargetId = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
     dupTargetId.targets.push({ ...dupTargetId.targets[0] });
     expect(validateAppData(dupTargetId).ok).toBe(false);
+
+    const dupLogDate = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
+    dupLogDate.dailyLogs.push({ ...dupLogDate.dailyLogs[0], id: 'log-other-id' });
+    expect(validateAppData(dupLogDate).ok).toBe(false);
 
     const badExecutedAt = structuredClone(SCHEMA_EXAMPLE_PAYLOAD);
     (badExecutedAt.targets[0] as { executedAt: unknown }).executedAt = 12345;
@@ -272,6 +280,29 @@ describe('CSV exports', () => {
         '2026-12-15,Tagihan / Admin,6500,"Admin bank, bulanan"',
       ].join('\n'),
     );
+  });
+
+  it('neutralizes CSV formula prefixes in notes while keeping negative numbers intact', () => {
+    const logs: DailyLog[] = [
+      {
+        id: 'log-1',
+        date: '2026-12-14',
+        dayStatus: 'Narik',
+        shopeeIncome: 20000,
+        extraIncome: 0,
+        expenseOperational: 25000,
+        expenseFood: 10000,
+        note: '=SUM(A1:A2)',
+      },
+    ];
+    const csv = exportDailyLogsToCsv(logs, 120000);
+    // Net = -15000, TargetDiff = -135000 (numeric, NOT quoted with ')
+    expect(csv).toContain(",-15000,120000,KURANG TARGET,-135000,'=SUM(A1:A2)");
+
+    const expCsv = exportUnexpectedExpensesToCsv([
+      { id: 'e1', date: '2026-12-14', category: 'Lainnya', amount: 10000, note: '+tambahan' },
+    ]);
+    expect(expCsv).toContain(",10000,'+tambahan");
   });
 
   it('exports header-only CSV for empty arrays', () => {

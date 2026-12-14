@@ -18,6 +18,7 @@ import {
 import { calculateDailyLogSummary } from './finance';
 
 export const STORAGE_KEY = 'wahyu-atur-duit:v1';
+export const CORRUPTED_BACKUP_KEY = 'wahyu-atur-duit:v1:corrupted-backup';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   dailyTarget: 120000,
@@ -216,6 +217,7 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
     return fail('Field dailyLogs harus berupa array.');
   }
   const logIds = new Set<string>();
+  const logDates = new Set<string>();
   const dailyLogs: DailyLog[] = [];
   for (let i = 0; i < raw.dailyLogs.length; i += 1) {
     const item = raw.dailyLogs[i];
@@ -224,6 +226,9 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
     if (logIds.has(item.id)) return fail(`dailyLogs[${i}].id duplikat: "${item.id}".`);
     if (!isValidIsoDate(item.date)) {
       return fail(`dailyLogs[${i}].date harus tanggal valid YYYY-MM-DD.`);
+    }
+    if (logDates.has(item.date)) {
+      return fail(`dailyLogs[${i}].date duplikat: "${item.date}".`);
     }
     if (typeof item.dayStatus !== 'string' || !DAY_STATUS_SET.has(item.dayStatus)) {
       return fail(`dailyLogs[${i}].dayStatus tidak valid.`);
@@ -242,6 +247,7 @@ export function validateAppData(raw: unknown): ValidationResult<AppData> {
     }
     if (typeof item.note !== 'string') return fail(`dailyLogs[${i}].note harus string.`);
     logIds.add(item.id);
+    logDates.add(item.date);
     dailyLogs.push({
       id: item.id,
       date: item.date,
@@ -311,15 +317,39 @@ function resolveStorage(storage?: Storage): Storage | null {
   return typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null;
 }
 
-export function loadAppData(storage?: Storage): AppData {
-  const store = resolveStorage(storage);
-  if (!store) return createDefaultAppData();
+export interface LoadAppDataResult {
+  data: AppData;
+  recoveredFromCorruption: boolean;
+}
 
-  const rawText = store.getItem(STORAGE_KEY);
-  if (!rawText) return createDefaultAppData();
+export function loadAppDataWithStatus(storage?: Storage): LoadAppDataResult {
+  const store = resolveStorage(storage);
+  if (!store) return { data: createDefaultAppData(), recoveredFromCorruption: false };
+
+  let rawText: string | null = null;
+  try {
+    rawText = store.getItem(STORAGE_KEY);
+  } catch {
+    return { data: createDefaultAppData(), recoveredFromCorruption: false };
+  }
+  if (!rawText) return { data: createDefaultAppData(), recoveredFromCorruption: false };
 
   const parsed = parseAndValidateImportJson(rawText);
-  return parsed.ok ? parsed.data : createDefaultAppData();
+  if (parsed.ok) {
+    return { data: parsed.data, recoveredFromCorruption: false };
+  }
+
+  // Preserve raw corrupted payload before any future save overwrites STORAGE_KEY
+  try {
+    store.setItem(CORRUPTED_BACKUP_KEY, rawText);
+  } catch {
+    // Ignore secondary quota/storage failure
+  }
+  return { data: createDefaultAppData(), recoveredFromCorruption: true };
+}
+
+export function loadAppData(storage?: Storage): AppData {
+  return loadAppDataWithStatus(storage).data;
 }
 
 export function saveAppData(data: AppData, storage?: Storage): void {
@@ -368,7 +398,11 @@ export function importAppDataFromJson(
 }
 
 function escapeCsvCell(value: string | number): string {
-  const text = String(value);
+  let text = String(value);
+  // Prevent Excel/Sheets formula execution on user text without altering numeric values
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
   if (/[",\r\n]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
   }

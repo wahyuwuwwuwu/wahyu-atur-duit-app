@@ -1,19 +1,25 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { AppData, AppSettings, ThemeMode, ValidationResult } from '../types';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import type { AppData, AppSettings, ThemeMode } from '../types';
 import { formatInputRupiah, getTodayIsoDate, parseRupiahInput } from '../utils/journal';
 import {
   exportAppDataToJson,
   exportDailyLogsToCsv,
   exportUnexpectedExpensesToCsv,
   getBackupFilename,
+  parseAndValidateImportJson,
 } from '../utils/storage';
 import { CloseIcon } from './Icons';
 
 interface SettingsModalProps {
   data: AppData;
   onSaveSettings: (next: AppSettings) => void;
-  onImportJson: (jsonText: string) => ValidationResult<AppData>;
+  onConfirmImport: (nextData: AppData) => { ok: true } | { ok: false; error: string };
   onClose: () => void;
+}
+
+interface PendingRestore {
+  filename: string;
+  data: AppData;
 }
 
 function downloadTextFile(filename: string, content: string, mimeType: string) {
@@ -31,7 +37,7 @@ function downloadTextFile(filename: string, content: string, mimeType: string) {
 export function SettingsModal({
   data,
   onSaveSettings,
-  onImportJson,
+  onConfirmImport,
   onClose,
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -39,10 +45,19 @@ export function SettingsModal({
   const [dailyTarget, setDailyTarget] = useState(data.settings.dailyTarget);
   const [targetActiveDays, setTargetActiveDays] = useState(data.settings.targetActiveDays);
   const [theme, setTheme] = useState<ThemeMode>(data.settings.theme);
+  const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null);
   const [backupStatus, setBackupStatus] = useState<{
     kind: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -64,8 +79,9 @@ export function SettingsModal({
 
     try {
       const text = await file.text();
-      const result = onImportJson(text);
+      const result = parseAndValidateImportJson(text);
       if (!result.ok) {
+        setPendingRestore(null);
         setBackupStatus({
           kind: 'error',
           message: `Import ditolak: ${result.error} Data lama tetap aman.`,
@@ -73,19 +89,36 @@ export function SettingsModal({
         return;
       }
 
-      setDailyTarget(result.data.settings.dailyTarget);
-      setTargetActiveDays(result.data.settings.targetActiveDays);
-      setTheme(result.data.settings.theme);
-      setBackupStatus({
-        kind: 'success',
-        message: `Backup dipulihkan (${result.data.dailyLogs.length} jurnal, ${result.data.targets.length} target).`,
-      });
+      setBackupStatus(null);
+      setPendingRestore({ filename: file.name, data: result.data });
     } catch {
+      setPendingRestore(null);
       setBackupStatus({
         kind: 'error',
         message: 'Gagal membaca file backup. Data lama tetap aman.',
       });
     }
+  }
+
+  function handleApplyPendingRestore() {
+    if (!pendingRestore) return;
+    const commit = onConfirmImport(pendingRestore.data);
+    if (!commit.ok) {
+      setBackupStatus({
+        kind: 'error',
+        message: `Gagal menyimpan restore: ${commit.error}`,
+      });
+      return;
+    }
+
+    setDailyTarget(pendingRestore.data.settings.dailyTarget);
+    setTargetActiveDays(pendingRestore.data.settings.targetActiveDays);
+    setTheme(pendingRestore.data.settings.theme);
+    setBackupStatus({
+      kind: 'success',
+      message: `Backup dipulihkan (${pendingRestore.data.dailyLogs.length} jurnal, ${pendingRestore.data.targets.length} target).`,
+    });
+    setPendingRestore(null);
   }
 
   function handleExportDailyCsv() {
@@ -234,6 +267,40 @@ export function SettingsModal({
               aria-label="Pilih file backup JSON"
             />
           </div>
+
+          {/* 1-Click Confirmation after strict JSON validation */}
+          {pendingRestore && (
+            <div
+              role="alert"
+              className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950/40"
+            >
+              <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                File valid: {pendingRestore.filename}
+              </p>
+              <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+                Isi backup: {pendingRestore.data.dailyLogs.length} jurnal harian,{' '}
+                {pendingRestore.data.unexpectedExpenses.length} mendadak,{' '}
+                {pendingRestore.data.targets.length} target,{' '}
+                {pendingRestore.data.wallets.length} dompet. Melanjutkan akan menggantikan seluruh data saat ini.
+              </p>
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleApplyPendingRestore}
+                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+                >
+                  Ya, Timpa &amp; Pulihkan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingRestore(null)}
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/40"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button
