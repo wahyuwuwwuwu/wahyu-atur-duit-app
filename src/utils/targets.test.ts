@@ -104,4 +104,27 @@ describe('target management helpers', () => {
       ['t-3', 2],
     ]);
   });
+
+  it('attaches and removes optional imageDataUrl cleanly on upsert', () => {
+    const sampleUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    const withImg = upsertTarget(SAMPLE_TARGETS, {
+      id: 't-1',
+      name: 'Motor Des',
+      deadline: '15 Des',
+      amount: 800000,
+      order: 1,
+      imageDataUrl: sampleUrl,
+    });
+    expect(withImg[0].imageDataUrl).toBe(sampleUrl);
+
+    const removed = upsertTarget(withImg, {
+      id: 't-1',
+      name: 'Motor Des',
+      deadline: '15 Des',
+      amount: 800000,
+      order: 1,
+      imageDataUrl: undefined,
+    });
+    expect('imageDataUrl' in removed[0]).toBe(false);
+  });
 });

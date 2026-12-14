@@ -34,6 +34,7 @@ import {
   type Wallet,
 } from '../types';
 import { calculateDailyLogSummary } from './finance';
+import { isValidTargetImageDataUrl, MAX_IMAGE_DATA_URL_LENGTH } from './image';
 
 export const STORAGE_KEY = 'wahyu-atur-duit:v1';
 export const CORRUPTED_BACKUP_KEY = 'wahyu-atur-duit:v1:corrupted-backup';
@@ -219,8 +220,12 @@ function validateTargets(raw: unknown): ValidationResult<FinancialTarget[]> {
     if (item.executedAt !== null && typeof item.executedAt !== 'string') {
       return fail(`targets[${i}].executedAt harus string atau null.`);
     }
-    if (item.imageDataUrl !== undefined && typeof item.imageDataUrl !== 'string') {
-      return fail(`targets[${i}].imageDataUrl harus string jika diisi.`);
+    if (item.imageDataUrl !== undefined) {
+      if (typeof item.imageDataUrl !== 'string' || !isValidTargetImageDataUrl(item.imageDataUrl)) {
+        return fail(
+          `targets[${i}].imageDataUrl harus data URL gambar (jpeg/png/webp base64) maksimal ${Math.round(MAX_IMAGE_DATA_URL_LENGTH / 1000)}KB.`,
+        );
+      }
     }
     targetIds.add(item.id);
     const target: FinancialTarget = {

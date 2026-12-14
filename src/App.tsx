@@ -11,7 +11,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { TargetTab } from './components/TargetTab';
 import { TransactionsTab } from './components/TransactionsTab';
 import { WalletTab } from './components/WalletTab';
-import type { AppData, AppSettings, Transaction } from './types';
+import type { AppData, AppSettings, TargetLayout, Transaction } from './types';
 import {
   addTransactionWithWalletSync,
   adjustWalletBalance,
@@ -192,6 +192,13 @@ export default function App() {
     }));
   }
 
+  function handleChangeTargetLayout(targetLayout: TargetLayout) {
+    updateData((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, targetLayout },
+    }));
+  }
+
   function handleUpsertTarget(input: TargetInput) {
     updateData((prev) => ({
       ...prev,
@@ -335,6 +342,8 @@ export default function App() {
               <TargetTab
                 targets={data.targets}
                 summary={financeSummary}
+                targetLayout={data.settings.targetLayout}
+                onChangeTargetLayout={handleChangeTargetLayout}
                 onUpsertTarget={handleUpsertTarget}
                 onToggleExecuted={handleToggleTargetExecuted}
                 onMoveOrder={handleMoveTargetOrder}

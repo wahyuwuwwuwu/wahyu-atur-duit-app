@@ -24,8 +24,7 @@
       "deadline": "Max 15 Des",
       "amount": 800000,
       "executed": false,
-      "executedAt": null,
-      "imageDataUrl": ""
+      "executedAt": null
     }
   ],
   "categories": [

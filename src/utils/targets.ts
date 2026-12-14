@@ -6,6 +6,7 @@ export interface TargetInput {
   deadline: string;
   amount: number;
   order: number;
+  imageDataUrl?: string;
 }
 
 function makeTargetId(): string {
@@ -52,10 +53,13 @@ export function upsertTarget(
 
   const targetItem: FinancialTarget = existing
     ? {
-        ...existing,
+        id: existing.id,
+        order: existing.order,
         name: input.name.trim(),
         deadline: input.deadline.trim(),
         amount: input.amount,
+        executed: existing.executed,
+        executedAt: existing.executedAt,
       }
     : {
         id: input.id ?? makeTargetId(),
@@ -66,6 +70,10 @@ export function upsertTarget(
         executed: false,
         executedAt: null,
       };
+
+  if (input.imageDataUrl) {
+    targetItem.imageDataUrl = input.imageDataUrl;
+  }
 
   const insertIndex = Math.max(
     0,

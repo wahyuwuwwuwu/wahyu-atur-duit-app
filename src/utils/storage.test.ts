@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cloneDefaultCategories } from '../data/seedCategories';
 import type { AppData, AppDataV1, DailyLog, UnexpectedExpense } from '../types';
 import { calculateFinanceSummary } from './finance';
+import { MAX_IMAGE_DATA_URL_LENGTH } from './image';
 import {
   CORRUPTED_BACKUP_KEY,
   createDefaultAppData,
@@ -313,6 +314,18 @@ describe('validateAppData v2 & JSON import/export', () => {
     (badTargetImage.targets[0] as { imageDataUrl: unknown }).imageDataUrl = 123;
     expect(validateAppData(badTargetImage).ok).toBe(false);
 
+    const svgTargetImage = structuredClone(SCHEMA_V2_PAYLOAD);
+    svgTargetImage.targets[0].imageDataUrl = 'data:image/svg+xml;base64,PHN2Zz4=';
+    expect(validateAppData(svgTargetImage).ok).toBe(false);
+
+    const externalTargetImage = structuredClone(SCHEMA_V2_PAYLOAD);
+    externalTargetImage.targets[0].imageDataUrl = 'https://example.com/x.jpg';
+    expect(validateAppData(externalTargetImage).ok).toBe(false);
+
+    const hugeTargetImage = structuredClone(SCHEMA_V2_PAYLOAD);
+    hugeTargetImage.targets[0].imageDataUrl = `data:image/jpeg;base64,${'A'.repeat(MAX_IMAGE_DATA_URL_LENGTH)}`;
+    expect(validateAppData(hugeTargetImage).ok).toBe(false);
+
     const negativeWallet = structuredClone(SCHEMA_V2_PAYLOAD);
     negativeWallet.wallets[0].balance = -100;
     expect(validateAppData(negativeWallet).ok).toBe(false);
@@ -365,12 +378,16 @@ describe('validateAppData v2 & JSON import/export', () => {
 
     const updated = structuredClone(SCHEMA_V2_PAYLOAD);
     updated.wallets[0].balance = 750000;
+    updated.settings.targetLayout = '2-col';
     const exportedJson = exportAppDataToJson(updated, '2026-12-15T08:00:00+07:00');
 
     const imported = importAppDataFromJson(exportedJson, storage);
     expect(imported.ok).toBe(true);
-    expect(loadAppData(storage).wallets[0].balance).toBe(750000);
-    expect(loadAppData(storage).exportedAt).toBe('2026-12-15T08:00:00+07:00');
+    const reloaded = loadAppData(storage);
+    expect(reloaded.wallets[0].balance).toBe(750000);
+    expect(reloaded.settings.targetLayout).toBe('2-col');
+    expect(reloaded.targets[0].imageDataUrl).toBe(SCHEMA_V2_PAYLOAD.targets[0].imageDataUrl);
+    expect(reloaded.exportedAt).toBe('2026-12-15T08:00:00+07:00');
   });
 });
 
