@@ -147,7 +147,7 @@ export function AnalyticsTab({
                     setAnchorDate(today);
                     setSelectedBucketKey(null);
                   }}
-                  className="font-bold text-[#F97316] hover:underline dark:text-[#FB923C]"
+                  className="font-bold text-[#C2410C] hover:underline dark:text-[#FB923C]"
                 >
                   Ke Hari Ini
                 </button>
@@ -298,8 +298,17 @@ export function AnalyticsTab({
                 return (
                   <g
                     key={bucket.key}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${bucket.fullLabel}: Masuk ${formatRupiah(bucket.income)}, Keluar ${formatRupiah(bucket.expense)}`}
                     onClick={() => setSelectedBucketKey(bucket.key)}
-                    className="cursor-pointer"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedBucketKey(bucket.key);
+                      }
+                    }}
+                    className="cursor-pointer focus:outline-none"
                   >
                     <rect
                       x={xStart + 1}
@@ -433,7 +442,7 @@ export function AnalyticsTab({
                       <p className="tabular-nums text-xs font-extrabold text-[#1C1917] dark:text-stone-100">
                         {formatRupiah(item.amount)}
                       </p>
-                      <p className="tabular-nums text-[10px] font-bold text-[#F97316] dark:text-[#FB923C]">
+                      <p className="tabular-nums text-[10px] font-bold text-[#C2410C] dark:text-[#FB923C]">
                         {item.percent}%
                       </p>
                     </div>
@@ -456,7 +465,7 @@ export function AnalyticsTab({
       <button
         type="button"
         onClick={() => onOpenHistoryForRange(report.dateFrom, report.dateTo)}
-        className="w-full rounded-2xl border border-[#F97316]/40 bg-[#FFF7ED] py-3 text-xs font-bold text-[#EA580C] shadow-2xs transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:border-[#FB923C]/40 dark:bg-orange-950/30 dark:text-[#FB923C] dark:hover:bg-orange-950/50"
+        className="w-full rounded-2xl border border-[#F97316]/40 bg-[#FFF7ED] py-3 text-xs font-bold text-[#C2410C] shadow-2xs transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:border-[#FB923C]/40 dark:bg-orange-950/30 dark:text-[#FB923C] dark:hover:bg-orange-950/50"
       >
         Lihat Riwayat Transaksi Periode Ini ({report.label}) →
       </button>

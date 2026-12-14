@@ -182,7 +182,7 @@ export function DashboardTab({
             <h2 className="tabular-nums mt-1.5 text-lg font-extrabold tracking-tight text-[#1C1917] dark:text-stone-100">
               Hari ke-{merintis.elapsedDays} dari {merintis.totalDays} Hari
             </h2>
-            <p className="tabular-nums text-xs font-semibold text-[#F97316] dark:text-[#FB923C]">
+            <p className="tabular-nums text-xs font-semibold text-[#C2410C] dark:text-[#FB923C]">
               {merintis.isCompleted
                 ? 'Target hari aktif tercapai!'
                 : merintis.elapsedDays === 0
@@ -209,7 +209,7 @@ export function DashboardTab({
                 {merintis.activeWorkDays} / {merintis.totalDays} hari
               </strong>
             </span>
-            <span className="tabular-nums font-bold text-[#F97316] dark:text-[#FB923C]">
+            <span className="tabular-nums font-bold text-[#C2410C] dark:text-[#FB923C]">
               {merintis.progressPercent}%
             </span>
           </div>
@@ -244,7 +244,7 @@ export function DashboardTab({
           <button
             type="button"
             onClick={() => onNavigate('transaksi')}
-            className="shrink-0 font-bold text-[#F97316] hover:underline dark:text-[#FB923C]"
+            className="shrink-0 font-bold text-[#C2410C] hover:underline dark:text-[#FB923C]"
           >
             {todayStats.txCount > 0 ? 'Tambah →' : 'Catat →'}
           </button>
@@ -252,7 +252,7 @@ export function DashboardTab({
       </section>
 
       {/* Hero Card — Saldo Tersedia Siap Pakai */}
-      <section className="rounded-2xl bg-gradient-to-br from-[#F97316] via-[#F97316] to-[#EA580C] p-4 text-white shadow-sm dark:from-[#EA580C] dark:via-[#C2410C] dark:to-[#29211C]">
+      <section className="rounded-2xl bg-gradient-to-br from-[#EA580C] via-[#C2410C] to-[#9A3412] p-4 text-white shadow-sm dark:from-[#C2410C] dark:via-[#9A3412] dark:to-[#29211C]">
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="text-xs font-medium text-orange-100">
@@ -386,7 +386,7 @@ export function DashboardTab({
           <p className="text-[11px] font-semibold text-[#78716C] dark:text-stone-400">
             Hari Kerja Terlaksana
           </p>
-          <p className="tabular-nums mt-1 text-base font-extrabold text-[#F97316] dark:text-[#FB923C]">
+          <p className="tabular-nums mt-1 text-base font-extrabold text-[#C2410C] dark:text-[#FB923C]">
             {summary.activeWorkDays}{' '}
             <span className="text-xs font-semibold text-[#78716C] dark:text-stone-400">
               / {data.settings.merintisTotalDays} hari
@@ -435,7 +435,7 @@ export function DashboardTab({
           <button
             type="button"
             onClick={() => onNavigate('analisa')}
-            className="shrink-0 rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-[11px] font-bold text-[#EA580C] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:bg-orange-950/40 dark:text-[#FB923C]"
+            className="shrink-0 rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-[11px] font-bold text-[#C2410C] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:bg-orange-950/40 dark:text-[#FB923C]"
           >
             Lihat Analisa Lengkap →
           </button>
@@ -561,7 +561,7 @@ export function DashboardTab({
           <button
             type="button"
             onClick={() => onNavigate('target')}
-            className="text-xs font-bold text-[#F97316] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
+            className="text-xs font-bold text-[#C2410C] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
           >
             Lihat Semua →
           </button>

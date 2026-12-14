@@ -96,6 +96,11 @@ export default function App() {
   }, [data.settings.theme]);
 
   useEffect(() => {
+    // Normalize legacy #jurnal bookmark in the address bar without adding history entry
+    if (window.location.hash.replace(/^#\/?/, '').trim().toLowerCase() === 'jurnal') {
+      window.history.replaceState(null, '', tabToHash('transaksi'));
+    }
+
     function handleHashChange() {
       const next = parseTabFromHash(window.location.hash);
       setActiveTab(next);
@@ -121,6 +126,10 @@ export default function App() {
   function navigateTab(nextTab: TabId) {
     if (nextTab !== 'transaksi') {
       setTxPresetFilter(null);
+    }
+    if (activeTab === nextTab) {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      return;
     }
     const nextHash = tabToHash(nextTab);
     if (window.location.hash !== nextHash) {
@@ -305,7 +314,7 @@ export default function App() {
               <h1 className="text-base font-extrabold tracking-tight text-[#1C1917] dark:text-stone-100">
                 Wahyu Finansial
               </h1>
-              <p className="text-xs font-semibold text-[#F97316] dark:text-[#FB923C]">
+              <p className="text-xs font-semibold text-[#C2410C] dark:text-[#FB923C]">
                 {activeTabLabel}
               </p>
             </div>
@@ -393,28 +402,28 @@ export default function App() {
           </div>
         </main>
 
-        {/* Bottom Navigation Bar (5 Tabs, proportional on mobile) */}
+        {/* Bottom Navigation Bar (5 Tabs, proportional on 360px+ mobile with safe-area) */}
         <nav
           aria-label="Navigasi utama"
-          className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-[#F3E8DE] bg-white/95 backdrop-blur dark:border-[#2C2520] dark:bg-[#1F1B18]/95"
+          className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-[#F3E8DE] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-[#2C2520] dark:bg-[#1F1B18]/95"
         >
           <ul className="grid grid-cols-5">
             {TABS.map((tab) => {
               const active = activeTab === tab.id;
               return (
-                <li key={tab.id}>
+                <li key={tab.id} className="min-w-0">
                   <button
                     type="button"
                     onClick={() => navigateTab(tab.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex w-full flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-semibold transition active:scale-[0.98] ${
+                    className={`flex w-full min-w-0 flex-col items-center gap-0.5 px-0.5 py-2 text-[10px] font-semibold transition active:scale-[0.98] ${
                       active
-                        ? 'text-[#F97316] dark:text-[#FB923C]'
+                        ? 'text-[#C2410C] dark:text-[#FB923C]'
                         : 'text-[#78716C] hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
                     }`}
                   >
                     <TabIcon id={tab.id} />
-                    <span className="truncate">{tab.label}</span>
+                    <span className="max-w-full truncate">{tab.label}</span>
                   </button>
                 </li>
               );

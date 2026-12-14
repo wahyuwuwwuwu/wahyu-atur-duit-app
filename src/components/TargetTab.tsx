@@ -213,7 +213,7 @@ export function TargetTab({
           <button
             type="button"
             onClick={openAddForm}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#F97316] px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#EA580C] active:scale-[0.98]"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#C2410C] px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
           >
             <PlusIcon className="h-3.5 w-3.5" />
             Target Baru
@@ -426,7 +426,7 @@ export function TargetTab({
               <button
                 type="submit"
                 disabled={imageProcessing}
-                className="rounded-xl bg-[#F97316] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-50"
+                className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#9A3412] active:scale-[0.98] disabled:opacity-50 dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
               >
                 {editingId ? 'Simpan Perubahan' : 'Tambah Target'}
               </button>

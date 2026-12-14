@@ -476,7 +476,7 @@ export function TransactionsTab({
 
           {/* Tanggal & Jam */}
           <div className="grid grid-cols-2 gap-2.5">
-            <div>
+            <div className="min-w-0">
               <label htmlFor="tx-date" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
                 Tanggal
               </label>
@@ -486,10 +486,10 @@ export function TransactionsTab({
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                className="mt-1 w-full min-w-0 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-2.5 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label htmlFor="tx-time" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
                 Jam
               </label>
@@ -499,7 +499,7 @@ export function TransactionsTab({
                 required
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
-                className="tabular-nums mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-2.5 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
               />
             </div>
           </div>
@@ -669,7 +669,7 @@ export function TransactionsTab({
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-[#F97316] py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#EA580C] active:scale-[0.98]"
+            className="w-full rounded-xl bg-[#C2410C] py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
           >
             {editingTx ? 'Perbarui Transaksi' : 'Simpan Transaksi'}
           </button>

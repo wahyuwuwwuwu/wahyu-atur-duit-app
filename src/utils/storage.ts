@@ -823,6 +823,40 @@ export function loadAppData(storage?: Storage): AppData {
   return loadAppDataWithStatus(storage).data;
 }
 
+export const STORAGE_QUOTA_SOFT_LIMIT_BYTES = 4_500_000; // ~4.5 MB safe ceiling for 5 MB browser quota
+
+export interface StorageUsageInfo {
+  usedBytes: number;
+  limitBytes: number;
+  percent: number;
+  isNearLimit: boolean;
+}
+
+export function isQuotaExceededError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+    return true;
+  }
+  const code = (err as { code?: number }).code;
+  return code === 22 || code === 1014 || /quota/i.test(err.message);
+}
+
+export function getStorageUsageInfo(data: AppData): StorageUsageInfo {
+  const serialized = JSON.stringify(data);
+  // UTF-16 localStorage stores 2 bytes per code unit in most browsers; report conservative UTF-8/char length
+  const usedBytes = serialized.length;
+  const percent = Math.min(
+    100,
+    Math.round((usedBytes / STORAGE_QUOTA_SOFT_LIMIT_BYTES) * 100),
+  );
+  return {
+    usedBytes,
+    limitBytes: STORAGE_QUOTA_SOFT_LIMIT_BYTES,
+    percent,
+    isNearLimit: percent >= 75,
+  };
+}
+
 export function saveAppData(data: AppData, storage?: Storage): void {
   const checked = validateAppData(data);
   if (!checked.ok) {
@@ -830,7 +864,16 @@ export function saveAppData(data: AppData, storage?: Storage): void {
   }
   const store = resolveStorage(storage);
   if (!store) return;
-  store.setItem(STORAGE_KEY, JSON.stringify(checked.data));
+  try {
+    store.setItem(STORAGE_KEY, JSON.stringify(checked.data));
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      throw new Error(
+        'Penyimpanan browser penuh. Hapus beberapa foto target atau export backup JSON terlebih dahulu. Data lama tetap aman.',
+      );
+    }
+    throw new Error('Gagal mengakses penyimpanan lokal browser. Data lama tetap aman.');
+  }
 }
 
 export function exportAppDataToJson(data: AppData, exportedAt?: string): string {
@@ -863,7 +906,16 @@ export function importAppDataFromJson(
 
   const store = resolveStorage(storage);
   if (store) {
-    store.setItem(STORAGE_KEY, JSON.stringify(result.data));
+    try {
+      store.setItem(STORAGE_KEY, JSON.stringify(result.data));
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        return fail(
+          'Penyimpanan browser penuh untuk memulihkan backup ini (terlalu banyak foto/data). Data lama tetap aman.',
+        );
+      }
+      return fail('Gagal menulis ke penyimpanan lokal browser. Data lama tetap aman.');
+    }
   }
   return result;
 }

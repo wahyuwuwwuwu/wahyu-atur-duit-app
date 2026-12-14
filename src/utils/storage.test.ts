@@ -11,6 +11,7 @@ import {
   exportTransactionsToCsv,
   exportUnexpectedExpensesToCsv,
   getBackupFilename,
+  getStorageUsageInfo,
   importAppDataFromJson,
   loadAppData,
   loadAppDataWithStatus,
@@ -379,6 +380,15 @@ describe('validateAppData v2 & JSON import/export', () => {
     const updated = structuredClone(SCHEMA_V2_PAYLOAD);
     updated.wallets[0].balance = 750000;
     updated.settings.targetLayout = '2-col';
+    updated.settings.merintisStartDate = '2026-12-01';
+    updated.settings.merintisTotalDays = 90;
+    updated.categories.push({
+      id: 'cat-custom-parkir',
+      name: 'Parkir Mall',
+      type: 'expense',
+      icon: 'car',
+      color: 'amber',
+    });
     const exportedJson = exportAppDataToJson(updated, '2026-12-15T08:00:00+07:00');
 
     const imported = importAppDataFromJson(exportedJson, storage);
@@ -386,8 +396,48 @@ describe('validateAppData v2 & JSON import/export', () => {
     const reloaded = loadAppData(storage);
     expect(reloaded.wallets[0].balance).toBe(750000);
     expect(reloaded.settings.targetLayout).toBe('2-col');
+    expect(reloaded.settings.merintisStartDate).toBe('2026-12-01');
+    expect(reloaded.settings.merintisTotalDays).toBe(90);
+    expect(reloaded.categories.find((c) => c.id === 'cat-custom-parkir')?.name).toBe('Parkir Mall');
     expect(reloaded.targets[0].imageDataUrl).toBe(SCHEMA_V2_PAYLOAD.targets[0].imageDataUrl);
+    expect(reloaded.transactions).toHaveLength(3);
     expect(reloaded.exportedAt).toBe('2026-12-15T08:00:00+07:00');
+  });
+
+  it('handles QuotaExceededError gracefully without crashing or corrupting existing localStorage data', () => {
+    const base = createMemoryStorage();
+    saveAppData(SCHEMA_V2_PAYLOAD, base);
+    const originalRaw = base.getItem(STORAGE_KEY);
+
+    const fullStorage: Storage = {
+      ...base,
+      get length() {
+        return base.length;
+      },
+      getItem: (key) => base.getItem(key),
+      setItem: () => {
+        const err = new Error('Quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      },
+    };
+
+    // saveAppData throws friendly message & preserves original data
+    expect(() => saveAppData(SCHEMA_V2_PAYLOAD, fullStorage)).toThrow(/Penyimpanan browser penuh/);
+    expect(base.getItem(STORAGE_KEY)).toBe(originalRaw);
+
+    // importAppDataFromJson returns { ok: false } instead of crashing & preserves original data
+    const importRes = importAppDataFromJson(exportAppDataToJson(SCHEMA_V2_PAYLOAD), fullStorage);
+    expect(importRes.ok).toBe(false);
+    if (!importRes.ok) {
+      expect(importRes.error).toMatch(/Penyimpanan browser penuh/);
+    }
+    expect(base.getItem(STORAGE_KEY)).toBe(originalRaw);
+
+    // Storage usage meter reports bytes & percentage
+    const usage = getStorageUsageInfo(SCHEMA_V2_PAYLOAD);
+    expect(usage.usedBytes).toBeGreaterThan(0);
+    expect(usage.isNearLimit).toBe(false);
   });
 });
 
