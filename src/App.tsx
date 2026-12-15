@@ -13,7 +13,13 @@ import { SettingsModal } from './components/SettingsModal';
 import { TargetTab } from './components/TargetTab';
 import { TransactionsTab } from './components/TransactionsTab';
 import { WalletTab } from './components/WalletTab';
-import type { AppData, AppSettings, TargetLayout, Transaction } from './types';
+import type {
+  AppData,
+  AppSettings,
+  TargetLayout,
+  Transaction,
+  ValidationResult,
+} from './types';
 import {
   addTransactionWithWalletSync,
   adjustWalletBalance,
@@ -40,6 +46,14 @@ import {
   type CategoryInput,
   type TransactionFilter,
 } from './utils/transactions';
+import {
+  addWallet,
+  deleteWallet,
+  updateWallet,
+  type AddWalletInput,
+  type DeleteWalletResult,
+  type UpdateWalletPatch,
+} from './utils/wallets';
 
 const TABS: readonly { id: TabId; label: string }[] = [
   { id: 'beranda', label: 'Beranda' },
@@ -259,24 +273,41 @@ export default function App() {
     }));
   }
 
+  function handleAddWallet(input: AddWalletInput): ValidationResult<unknown> {
+    const updatedAt = formatLocalIsoTimestamp();
+    const res = addWallet(dataRef.current.wallets, input, updatedAt);
+    if (!res.ok) return res;
+    const committed = commitData({ ...dataRef.current, wallets: res.data.wallets });
+    return committed.ok ? { ok: true, data: res.data.created } : committed;
+  }
+
   function handleUpdateWallet(
     walletId: string,
-    patch: { balance?: number; note?: string },
-  ) {
+    patch: UpdateWalletPatch,
+  ): ValidationResult<unknown> {
     const updatedAt = formatLocalIsoTimestamp();
-    updateData((prev) => ({
-      ...prev,
-      wallets: prev.wallets.map((wallet) =>
-        wallet.id === walletId
-          ? {
-              ...wallet,
-              balance: patch.balance !== undefined ? patch.balance : wallet.balance,
-              note: patch.note !== undefined ? patch.note : wallet.note,
-              updatedAt,
-            }
-          : wallet,
-      ),
-    }));
+    const res = updateWallet(dataRef.current.wallets, walletId, patch, updatedAt);
+    if (!res.ok) return res;
+    const committed = commitData({ ...dataRef.current, wallets: res.data });
+    return committed.ok ? { ok: true, data: res.data } : committed;
+  }
+
+  function handleDeleteWallet(
+    walletId: string,
+    reassignToWalletId?: string,
+  ): ValidationResult<DeleteWalletResult> {
+    const res = deleteWallet(
+      { wallets: dataRef.current.wallets, transactions: dataRef.current.transactions },
+      walletId,
+      { reassignToWalletId },
+    );
+    if (!res.ok) return res;
+    const committed = commitData({
+      ...dataRef.current,
+      wallets: res.data.wallets,
+      transactions: res.data.transactions,
+    });
+    return committed.ok ? res : committed;
   }
 
   function handleAdjustWallet(
@@ -386,8 +417,11 @@ export default function App() {
             {activeTab === 'dompet' && (
               <WalletTab
                 wallets={data.wallets}
+                transactions={data.transactions}
                 availableBalance={financeSummary.availableBalance}
+                onAddWallet={handleAddWallet}
                 onUpdateWallet={handleUpdateWallet}
+                onDeleteWallet={handleDeleteWallet}
                 onAdjustWallet={handleAdjustWallet}
               />
             )}

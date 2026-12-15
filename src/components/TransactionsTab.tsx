@@ -196,14 +196,23 @@ export function TransactionsTab({
 
   const selectedCategory = categoryById.get(categoryId) ?? null;
 
+  // Guard against stale walletId/toWalletId if a wallet was deleted dynamically
+  const effectiveWalletId = walletById.has(walletId)
+    ? walletId
+    : (wallets[0]?.id ?? '');
+  const effectiveToWalletId =
+    toWalletId && toWalletId !== effectiveWalletId && walletById.has(toWalletId)
+      ? toWalletId
+      : findOtherWallet(wallets, effectiveWalletId);
+
   const clampCheck = useMemo(
     () =>
       willClampWalletBalance(
         wallets,
-        { type: txType, amount, walletId },
+        { type: txType, amount, walletId: effectiveWalletId },
         editingTx,
       ),
-    [wallets, txType, amount, walletId, editingTx],
+    [wallets, txType, amount, effectiveWalletId, editingTx],
   );
 
   function switchType(nextType: TransactionType) {
@@ -274,8 +283,8 @@ export function TransactionsTab({
       : getCurrentTimeHHMM();
 
     if (txType === 'transfer') {
-      if (!toWalletId || toWalletId === walletId) {
-        setFormError('Pilih dompet tujuan yang berbeda dari dompet asal.');
+      if (wallets.length < 2 || !effectiveToWalletId || effectiveToWalletId === effectiveWalletId) {
+        setFormError('Pilih dompet tujuan yang berbeda (minimal 2 dompet tersedia).');
         return;
       }
     } else if (!categoryId) {
@@ -290,12 +299,12 @@ export function TransactionsTab({
       date,
       time: cleanTime,
       categoryId: txType === 'transfer' ? '' : categoryId,
-      walletId,
+      walletId: effectiveWalletId,
       note: note.trim(),
     };
 
     if (txType === 'transfer') {
-      nextTx.toWalletId = toWalletId;
+      nextTx.toWalletId = effectiveToWalletId;
     } else if (txType === 'income' && dayStatus) {
       nextTx.dayStatus = dayStatus;
     }
@@ -506,17 +515,17 @@ export function TransactionsTab({
 
           {/* Pemilih Dompet (& Dompet Tujuan jika transfer) */}
           <div className={txType === 'transfer' ? 'grid grid-cols-2 gap-2.5' : ''}>
-            <div>
+            <div className="min-w-0">
               <label htmlFor="tx-wallet" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
                 {txType === 'transfer' ? 'Dari Dompet' : 'Dompet'}
               </label>
               <select
                 id="tx-wallet"
-                value={walletId}
+                value={effectiveWalletId}
                 onChange={(e) => {
                   const nextFrom = e.target.value;
                   setWalletId(nextFrom);
-                  if (txType === 'transfer' && nextFrom === toWalletId) {
+                  if (txType === 'transfer' && nextFrom === effectiveToWalletId) {
                     setToWalletId(findOtherWallet(wallets, nextFrom));
                   }
                 }}
@@ -531,24 +540,30 @@ export function TransactionsTab({
             </div>
 
             {txType === 'transfer' && (
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="tx-to-wallet" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
                   Ke Dompet Tujuan
                 </label>
-                <select
-                  id="tx-to-wallet"
-                  value={toWalletId}
-                  onChange={(e) => setToWalletId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
-                >
-                  {wallets
-                    .filter((w) => w.id !== walletId)
-                    .map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name} ({formatRupiah(w.balance)})
-                      </option>
-                    ))}
-                </select>
+                {wallets.length < 2 ? (
+                  <p className="mt-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                    Butuh minimal 2 dompet untuk transfer.
+                  </p>
+                ) : (
+                  <select
+                    id="tx-to-wallet"
+                    value={effectiveToWalletId}
+                    onChange={(e) => setToWalletId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                  >
+                    {wallets
+                      .filter((w) => w.id !== effectiveWalletId)
+                      .map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({formatRupiah(w.balance)})
+                        </option>
+                      ))}
+                  </select>
+                )}
               </div>
             )}
           </div>

@@ -10,11 +10,12 @@
     "merintisTotalDays": 72
   },
   "wallets": [
+    { "id": "cash", "name": "Cash", "group": "Tunai Harian", "balance": 0, "note": "", "updatedAt": "" },
     { "id": "jago", "name": "Bank Jago", "group": "Brankas Target", "balance": 0, "note": "", "updatedAt": "" },
     { "id": "seabank", "name": "SeaBank", "group": "Operasional & Transit", "balance": 0, "note": "", "updatedAt": "" },
     { "id": "shopeepay", "name": "ShopeePay", "group": "Operasional & Transit", "balance": 0, "note": "", "updatedAt": "" },
-    { "id": "cash", "name": "Cash", "group": "Tunai Harian", "balance": 0, "note": "", "updatedAt": "" },
-    { "id": "other", "name": "Lainnya (DANA / GoPay)", "group": "Cadangan Lain", "balance": 0, "note": "", "updatedAt": "" }
+    { "id": "gopay", "name": "GoPay", "group": "E-Wallet Lain", "balance": 0, "note": "", "updatedAt": "" },
+    { "id": "dana", "name": "DANA", "group": "E-Wallet Lain", "balance": 0, "note": "", "updatedAt": "" }
   ],
   "targets": [
     {

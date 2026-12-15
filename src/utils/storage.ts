@@ -49,6 +49,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export const DEFAULT_WALLETS: readonly Wallet[] = [
+  { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 0, note: '', updatedAt: '' },
   { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 0, note: '', updatedAt: '' },
   {
     id: 'seabank',
@@ -66,15 +67,8 @@ export const DEFAULT_WALLETS: readonly Wallet[] = [
     note: '',
     updatedAt: '',
   },
-  { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 0, note: '', updatedAt: '' },
-  {
-    id: 'other',
-    name: 'Lainnya (DANA / GoPay)',
-    group: 'Cadangan Lain',
-    balance: 0,
-    note: '',
-    updatedAt: '',
-  },
+  { id: 'gopay', name: 'GoPay', group: 'E-Wallet Lain', balance: 0, note: '', updatedAt: '' },
+  { id: 'dana', name: 'DANA', group: 'E-Wallet Lain', balance: 0, note: '', updatedAt: '' },
 ];
 
 const DAY_STATUS_SET = new Set<string>(DAY_STATUSES);
@@ -170,7 +164,11 @@ function validateWallets(raw: unknown): ValidationResult<Wallet[]> {
   if (!Array.isArray(raw)) {
     return fail('Field wallets harus berupa array.');
   }
+  if (raw.length === 0) {
+    return fail('Minimal harus ada 1 dompet.');
+  }
   const walletIds = new Set<string>();
+  const walletNames = new Set<string>();
   const wallets: Wallet[] = [];
   for (let i = 0; i < raw.length; i += 1) {
     const item = raw[i];
@@ -178,6 +176,10 @@ function validateWallets(raw: unknown): ValidationResult<Wallet[]> {
     if (!isNonEmptyString(item.id)) return fail(`wallets[${i}].id tidak boleh kosong.`);
     if (walletIds.has(item.id)) return fail(`wallets[${i}].id duplikat: "${item.id}".`);
     if (!isNonEmptyString(item.name)) return fail(`wallets[${i}].name tidak boleh kosong.`);
+    const normName = item.name.trim().toLowerCase();
+    if (walletNames.has(normName)) {
+      return fail(`wallets[${i}].name duplikat: "${item.name.trim()}".`);
+    }
     if (!isNonEmptyString(item.group)) return fail(`wallets[${i}].group tidak boleh kosong.`);
     if (!isNonNegativeInt(item.balance)) {
       return fail(`wallets[${i}].balance harus bilangan bulat >= 0.`);
@@ -185,10 +187,11 @@ function validateWallets(raw: unknown): ValidationResult<Wallet[]> {
     if (typeof item.note !== 'string') return fail(`wallets[${i}].note harus string.`);
     if (typeof item.updatedAt !== 'string') return fail(`wallets[${i}].updatedAt harus string.`);
     walletIds.add(item.id);
+    walletNames.add(normName);
     wallets.push({
       id: item.id,
-      name: item.name,
-      group: item.group,
+      name: item.name.trim(),
+      group: item.group.trim(),
       balance: item.balance,
       note: item.note,
       updatedAt: item.updatedAt,
@@ -532,8 +535,19 @@ export function convertLegacyDayToTransactions(
 }
 
 export function migrateV1ToV2(v1: AppDataV1): AppData {
-  // IMPORTANT: Preserve real wallet balances from v1 verbatim — NEVER re-apply migrated transactions.
+  // IMPORTANT: Preserve real wallet balances from v1 verbatim (including 'other') — NEVER re-apply migrated transactions.
   const wallets = v1.wallets.map((wallet) => ({ ...wallet }));
+  const existingIds = new Set(wallets.map((w) => w.id));
+  const existingNames = new Set(wallets.map((w) => w.name.trim().toLowerCase()));
+  // Append new default wallets (e.g. GoPay & DANA) with balance 0 if not already present
+  for (const def of DEFAULT_WALLETS) {
+    const norm = def.name.trim().toLowerCase();
+    if (!existingIds.has(def.id) && !existingNames.has(norm)) {
+      wallets.push({ ...def });
+      existingIds.add(def.id);
+      existingNames.add(norm);
+    }
+  }
   const targets = v1.targets.map((target) => ({ ...target }));
 
   const expByDate = new Map<string, UnexpectedExpense[]>();

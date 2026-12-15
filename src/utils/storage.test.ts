@@ -165,10 +165,18 @@ const SCHEMA_V2_PAYLOAD: AppData = {
 };
 
 describe('createDefaultAppData & localStorage persistence', () => {
-  it('creates valid v2 default data with 5 wallets, 9 categories, and 16 seed targets', () => {
+  it('creates valid v2 default data with 6 default wallets, 9 categories, and 16 seed targets', () => {
     const data = createDefaultAppData(new Date(2026, 11, 14, 19, 30, 0));
     expect(data.schemaVersion).toBe(2);
-    expect(data.wallets).toHaveLength(5);
+    expect(data.wallets).toHaveLength(6);
+    expect(data.wallets.map((w) => w.id)).toEqual([
+      'cash',
+      'jago',
+      'seabank',
+      'shopeepay',
+      'gopay',
+      'dana',
+    ]);
     expect(data.categories).toHaveLength(9);
     expect(data.targets).toHaveLength(16);
     expect(data.transactions).toEqual([]);
@@ -225,8 +233,15 @@ describe('v1 -> v2 automatic migration (lossless & zero wallet double-counting)'
     expect(migrated.settings.merintisStartDate).toBe('2026-12-14');
     expect(migrated.settings.merintisTotalDays).toBe(72);
 
-    // Wallet balances MUST remain identical to v1 (NOT increased by +150k or decreased by -55k!)
-    expect(migrated.wallets).toEqual(LEGACY_V1_PAYLOAD.wallets);
+    // All 5 v1 wallets (including 'other') MUST stay intact with verbatim balances,
+    // and new defaults (GoPay & DANA) are appended at balance 0 without double-counting!
+    for (const oldWallet of LEGACY_V1_PAYLOAD.wallets) {
+      expect(migrated.wallets.find((w) => w.id === oldWallet.id)).toEqual(oldWallet);
+    }
+    expect(migrated.wallets.find((w) => w.id === 'gopay')?.balance).toBe(0);
+    expect(migrated.wallets.find((w) => w.id === 'dana')?.balance).toBe(0);
+    expect(migrated.wallets).toHaveLength(7);
+
     const totalWalletsBefore = LEGACY_V1_PAYLOAD.wallets.reduce((s, w) => s + w.balance, 0);
     const totalWalletsAfter = migrated.wallets.reduce((s, w) => s + w.balance, 0);
     expect(totalWalletsAfter).toBe(totalWalletsBefore);
@@ -331,6 +346,21 @@ describe('validateAppData v2 & JSON import/export', () => {
     negativeWallet.wallets[0].balance = -100;
     expect(validateAppData(negativeWallet).ok).toBe(false);
 
+    const emptyWallets = structuredClone(SCHEMA_V2_PAYLOAD);
+    emptyWallets.wallets = [];
+    expect(validateAppData(emptyWallets).ok).toBe(false);
+
+    const dupWalletName = structuredClone(SCHEMA_V2_PAYLOAD);
+    dupWalletName.wallets.push({
+      id: 'cash-2',
+      name: '  cash ',
+      group: 'Tunai',
+      balance: 0,
+      note: '',
+      updatedAt: '',
+    });
+    expect(validateAppData(dupWalletName).ok).toBe(false);
+
     const badLayout = structuredClone(SCHEMA_V2_PAYLOAD);
     (badLayout.settings as { targetLayout: string }).targetLayout = '3-col';
     expect(validateAppData(badLayout).ok).toBe(false);
@@ -379,6 +409,14 @@ describe('validateAppData v2 & JSON import/export', () => {
 
     const updated = structuredClone(SCHEMA_V2_PAYLOAD);
     updated.wallets[0].balance = 750000;
+    updated.wallets.push({
+      id: 'bca',
+      name: 'BCA',
+      group: 'Rekening Bank',
+      balance: 250000,
+      note: 'Rekening custom',
+      updatedAt: '2026-12-15T07:50:00+07:00',
+    });
     updated.settings.targetLayout = '2-col';
     updated.settings.merintisStartDate = '2026-12-01';
     updated.settings.merintisTotalDays = 90;
@@ -395,6 +433,11 @@ describe('validateAppData v2 & JSON import/export', () => {
     expect(imported.ok).toBe(true);
     const reloaded = loadAppData(storage);
     expect(reloaded.wallets[0].balance).toBe(750000);
+    expect(reloaded.wallets.find((w) => w.id === 'bca')).toMatchObject({
+      name: 'BCA',
+      group: 'Rekening Bank',
+      balance: 250000,
+    });
     expect(reloaded.settings.targetLayout).toBe('2-col');
     expect(reloaded.settings.merintisStartDate).toBe('2026-12-01');
     expect(reloaded.settings.merintisTotalDays).toBe(90);
