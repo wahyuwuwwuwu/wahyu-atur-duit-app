@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { AppData, AppSettings, ThemeMode } from '../types';
+import type {
+  AppData,
+  AppSettings,
+  NotificationSettings,
+  NotificationSoundMode,
+  ThemeMode,
+} from '../types';
 import { formatInputRupiah, getTodayIsoDate, parseRupiahInput } from '../utils/journal';
 import { exportTextFile } from '../utils/native';
 import {
   isNativeNotificationPlatform,
+  sendTestNotification,
   type NotificationSyncResult,
 } from '../utils/notifications';
 import {
+  DEFAULT_NOTIFICATION_SETTINGS,
   exportAppDataToJson,
   exportDailyLogsToCsv,
   exportTransactionsToCsv,
@@ -17,6 +25,18 @@ import {
   resolveNotificationSettings,
 } from '../utils/storage';
 import { CloseIcon } from './Icons';
+
+const WEEKDAY_OPTIONS = [
+  { value: 1, short: 'Min', full: 'Minggu' },
+  { value: 2, short: 'Sen', full: 'Senin' },
+  { value: 3, short: 'Sel', full: 'Selasa' },
+  { value: 4, short: 'Rab', full: 'Rabu' },
+  { value: 5, short: 'Kam', full: 'Kamis' },
+  { value: 6, short: 'Jum', full: 'Jumat' },
+  { value: 7, short: 'Sab', full: 'Sabtu' },
+] as const;
+
+const TIME_HHMM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 interface SettingsModalProps {
   data: AppData;
@@ -54,11 +74,21 @@ export function SettingsModal({
     initialNotif.dailyReminderEnabled,
   );
   const [dailyReminderTime, setDailyReminderTime] = useState(initialNotif.dailyReminderTime);
-  const [skipTuesday, setSkipTuesday] = useState(initialNotif.skipTuesday);
+  const [dailyReminderDays, setDailyReminderDays] = useState<number[]>(
+    initialNotif.dailyReminderDays,
+  );
+  const [dailyReminderTitle, setDailyReminderTitle] = useState(initialNotif.dailyReminderTitle);
+  const [dailyReminderBody, setDailyReminderBody] = useState(initialNotif.dailyReminderBody);
   const [weeklyBackupEnabled, setWeeklyBackupEnabled] = useState(
     initialNotif.weeklyBackupEnabled,
   );
+  const [weeklyBackupDay, setWeeklyBackupDay] = useState(initialNotif.weeklyBackupDay);
+  const [weeklyBackupTime, setWeeklyBackupTime] = useState(initialNotif.weeklyBackupTime);
+  const [weeklyBackupTitle, setWeeklyBackupTitle] = useState(initialNotif.weeklyBackupTitle);
+  const [weeklyBackupBody, setWeeklyBackupBody] = useState(initialNotif.weeklyBackupBody);
+  const [soundMode, setSoundMode] = useState<NotificationSoundMode>(initialNotif.soundMode);
   const [isSaving, setIsSaving] = useState(false);
+  const [isTestingNotif, setIsTestingNotif] = useState(false);
   const [notifStatus, setNotifStatus] = useState<{
     kind: 'success' | 'warning' | 'error';
     message: string;
@@ -105,6 +135,75 @@ export function SettingsModal({
     return null;
   }
 
+  function buildDraftNotificationSettings(): NotificationSettings {
+    const sortedDays = [...dailyReminderDays].sort((a, b) => a - b);
+    const safeDailyTime = TIME_HHMM_RE.test(dailyReminderTime)
+      ? dailyReminderTime
+      : DEFAULT_NOTIFICATION_SETTINGS.dailyReminderTime;
+    const safeWeeklyTime = TIME_HHMM_RE.test(weeklyBackupTime)
+      ? weeklyBackupTime
+      : DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupTime;
+
+    return {
+      dailyReminderEnabled,
+      dailyReminderTime: safeDailyTime,
+      dailyReminderDays: sortedDays,
+      skipTuesday: !sortedDays.includes(3),
+      dailyReminderTitle:
+        dailyReminderTitle.trim() || DEFAULT_NOTIFICATION_SETTINGS.dailyReminderTitle,
+      dailyReminderBody:
+        dailyReminderBody.trim() || DEFAULT_NOTIFICATION_SETTINGS.dailyReminderBody,
+      weeklyBackupEnabled,
+      weeklyBackupDay,
+      weeklyBackupTime: safeWeeklyTime,
+      weeklyBackupTitle:
+        weeklyBackupTitle.trim() || DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupTitle,
+      weeklyBackupBody:
+        weeklyBackupBody.trim() || DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupBody,
+      soundMode,
+    };
+  }
+
+  function handleToggleReminderDay(day: number) {
+    setDailyReminderDays((prev) =>
+      prev.includes(day)
+        ? prev.filter((d) => d !== day)
+        : [...prev, day].sort((a, b) => a - b),
+    );
+    setNotifStatus(null);
+  }
+
+  async function handleTestNotification() {
+    if (isTestingNotif) return;
+    setIsTestingNotif(true);
+    try {
+      const res = await sendTestNotification(buildDraftNotificationSettings());
+      if (res.status === 'scheduled') {
+        setNotifStatus({
+          kind: 'success',
+          message: 'Tes notifikasi dijadwalkan — muncul dalam 5 detik.',
+        });
+      } else if (res.status === 'denied') {
+        setNotifStatus({
+          kind: 'warning',
+          message: 'Izin notifikasi ditolak. Aktifkan izin di pengaturan Android.',
+        });
+      } else if (res.status === 'web-noop') {
+        setNotifStatus({
+          kind: 'warning',
+          message: 'Tes notifikasi hanya aktif di aplikasi Android (.apk).',
+        });
+      } else {
+        setNotifStatus({
+          kind: 'error',
+          message: res.error,
+        });
+      }
+    } finally {
+      setIsTestingNotif(false);
+    }
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (isSaving) return;
@@ -113,9 +212,6 @@ export function SettingsModal({
     const wasAnyNotifEnabled =
       prevNotif.dailyReminderEnabled || prevNotif.weeklyBackupEnabled;
     const safeTotalDays = merintisTotalDays > 0 ? merintisTotalDays : 72;
-    const safeReminderTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(dailyReminderTime)
-      ? dailyReminderTime
-      : '20:00';
 
     setIsSaving(true);
     try {
@@ -126,12 +222,7 @@ export function SettingsModal({
         merintisStartDate,
         merintisTotalDays: safeTotalDays,
         theme,
-        notifications: {
-          dailyReminderEnabled,
-          dailyReminderTime: safeReminderTime,
-          skipTuesday,
-          weeklyBackupEnabled,
-        },
+        notifications: buildDraftNotificationSettings(),
       });
 
       const statusBanner = formatNotificationStatus(syncResult);
@@ -231,8 +322,15 @@ export function SettingsModal({
     setTheme(pendingRestore.data.settings.theme);
     setDailyReminderEnabled(restoredNotif.dailyReminderEnabled);
     setDailyReminderTime(restoredNotif.dailyReminderTime);
-    setSkipTuesday(restoredNotif.skipTuesday);
+    setDailyReminderDays(restoredNotif.dailyReminderDays);
+    setDailyReminderTitle(restoredNotif.dailyReminderTitle);
+    setDailyReminderBody(restoredNotif.dailyReminderBody);
     setWeeklyBackupEnabled(restoredNotif.weeklyBackupEnabled);
+    setWeeklyBackupDay(restoredNotif.weeklyBackupDay);
+    setWeeklyBackupTime(restoredNotif.weeklyBackupTime);
+    setWeeklyBackupTitle(restoredNotif.weeklyBackupTitle);
+    setWeeklyBackupBody(restoredNotif.weeklyBackupBody);
+    setSoundMode(restoredNotif.soundMode);
     setNotifStatus(formatNotificationStatus(commit.notificationResult));
     setBackupStatus({
       kind: 'success',
@@ -378,90 +476,32 @@ export function SettingsModal({
               )}
             </div>
 
-            <div className="mt-3 space-y-3 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <span
-                    id="label-daily-reminder"
-                    className="block text-xs font-semibold text-[#1C1917] dark:text-stone-100"
-                  >
-                    Pengingat Catat Harian
-                  </span>
-                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                    Ingatkan catat pemasukan &amp; pengeluaran
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={dailyReminderEnabled}
-                  aria-labelledby="label-daily-reminder"
-                  onClick={() => {
-                    setDailyReminderEnabled((v) => !v);
-                    setNotifStatus(null);
-                  }}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                    dailyReminderEnabled
-                      ? 'bg-[#C2410C]'
-                      : 'bg-stone-300 dark:bg-stone-700'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                      dailyReminderEnabled ? 'translate-x-5.5' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <div
-                className={`space-y-2.5 border-t border-stone-200/70 pt-2.5 dark:border-stone-800 ${
-                  dailyReminderEnabled ? '' : 'opacity-60'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <label
-                    htmlFor="setting-reminder-time"
-                    className="text-xs font-medium text-stone-600 dark:text-stone-300"
-                  >
-                    Jam Pengingat
-                  </label>
-                  <input
-                    id="setting-reminder-time"
-                    type="time"
-                    value={dailyReminderTime}
-                    onChange={(e) => {
-                      setDailyReminderTime(e.target.value);
-                      setNotifStatus(null);
-                    }}
-                    className="tabular-nums rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
-                  />
-                </div>
-
+            <div className="mt-3 space-y-3">
+              {/* Pengingat Harian */}
+              <div className="space-y-2.5 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <span
-                      id="label-skip-tuesday"
-                      className="block text-xs font-medium text-stone-600 dark:text-stone-300"
+                      id="label-daily-reminder"
+                      className="block text-xs font-semibold text-[#1C1917] dark:text-stone-100"
                     >
-                      Libur Hari Selasa
+                      Pengingat Catat Harian
                     </span>
                     <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                      Lewati pengingat setiap hari Selasa
+                      Pilih jam, hari aktif, judul &amp; pesan
                     </span>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={skipTuesday}
-                    aria-labelledby="label-skip-tuesday"
+                    aria-checked={dailyReminderEnabled}
+                    aria-labelledby="label-daily-reminder"
                     onClick={() => {
-                      setSkipTuesday((v) => !v);
+                      setDailyReminderEnabled((v) => !v);
                       setNotifStatus(null);
                     }}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                      skipTuesday
+                      dailyReminderEnabled
                         ? 'bg-[#C2410C]'
                         : 'bg-stone-300 dark:bg-stone-700'
                     }`}
@@ -469,46 +509,289 @@ export function SettingsModal({
                     <span
                       aria-hidden="true"
                       className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                        skipTuesday ? 'translate-x-5.5' : 'translate-x-1'
+                        dailyReminderEnabled ? 'translate-x-5.5' : 'translate-x-1'
                       }`}
                     />
                   </button>
                 </div>
-              </div>
 
-              <div className="flex items-center justify-between gap-3 border-t border-stone-200/70 pt-3 dark:border-stone-800">
-                <div className="min-w-0">
-                  <span
-                    id="label-weekly-backup"
-                    className="block text-xs font-semibold text-[#1C1917] dark:text-stone-100"
-                  >
-                    Pengingat Backup Mingguan
-                  </span>
-                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                    Setiap Minggu pukul 20:30
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={weeklyBackupEnabled}
-                  aria-labelledby="label-weekly-backup"
-                  onClick={() => {
-                    setWeeklyBackupEnabled((v) => !v);
-                    setNotifStatus(null);
-                  }}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                    weeklyBackupEnabled
-                      ? 'bg-[#C2410C]'
-                      : 'bg-stone-300 dark:bg-stone-700'
+                <div
+                  className={`space-y-2.5 border-t border-stone-200/70 pt-2.5 dark:border-stone-800 ${
+                    dailyReminderEnabled ? '' : 'opacity-60'
                   }`}
                 >
-                  <span
-                    aria-hidden="true"
-                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                      weeklyBackupEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                  <div className="flex items-center justify-between gap-3">
+                    <label
+                      htmlFor="setting-reminder-time"
+                      className="text-xs font-medium text-stone-600 dark:text-stone-300"
+                    >
+                      Jam Pengingat
+                    </label>
+                    <input
+                      id="setting-reminder-time"
+                      type="time"
+                      value={dailyReminderTime}
+                      onChange={(e) => {
+                        setDailyReminderTime(e.target.value);
+                        setNotifStatus(null);
+                      }}
+                      className="tabular-nums rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                    />
+                  </div>
+
+                  <div>
+                    <span className="block text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                      Hari Aktif
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Hari aktif pengingat harian"
+                      className="mt-1.5 grid grid-cols-7 gap-1"
+                    >
+                      {WEEKDAY_OPTIONS.map((day) => {
+                        const active = dailyReminderDays.includes(day.value);
+                        return (
+                          <button
+                            key={day.value}
+                            type="button"
+                            aria-pressed={active}
+                            aria-label={day.full}
+                            onClick={() => handleToggleReminderDay(day.value)}
+                            className={`rounded-lg border py-1.5 text-[11px] font-semibold transition active:scale-[0.97] ${
+                              active
+                                ? 'border-[#C2410C] bg-[#C2410C] text-white'
+                                : 'border-stone-200/70 bg-white text-stone-500 hover:border-stone-300 dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-400'
+                            }`}
+                          >
+                            {day.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div>
+                      <label
+                        htmlFor="setting-daily-title"
+                        className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                      >
+                        Judul Pengingat
+                      </label>
+                      <input
+                        id="setting-daily-title"
+                        type="text"
+                        maxLength={60}
+                        value={dailyReminderTitle}
+                        onChange={(e) => {
+                          setDailyReminderTitle(e.target.value);
+                          setNotifStatus(null);
+                        }}
+                        placeholder={DEFAULT_NOTIFICATION_SETTINGS.dailyReminderTitle}
+                        className="mt-1 w-full rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="setting-daily-body"
+                        className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                      >
+                        Pesan Pengingat
+                      </label>
+                      <input
+                        id="setting-daily-body"
+                        type="text"
+                        maxLength={140}
+                        value={dailyReminderBody}
+                        onChange={(e) => {
+                          setDailyReminderBody(e.target.value);
+                          setNotifStatus(null);
+                        }}
+                        placeholder={DEFAULT_NOTIFICATION_SETTINGS.dailyReminderBody}
+                        className="mt-1 w-full rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Pengingat Backup Mingguan */}
+              <div className="space-y-2.5 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span
+                      id="label-weekly-backup"
+                      className="block text-xs font-semibold text-[#1C1917] dark:text-stone-100"
+                    >
+                      Pengingat Backup Mingguan
+                    </span>
+                    <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                      Jadwal rutin export backup JSON
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={weeklyBackupEnabled}
+                    aria-labelledby="label-weekly-backup"
+                    onClick={() => {
+                      setWeeklyBackupEnabled((v) => !v);
+                      setNotifStatus(null);
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                      weeklyBackupEnabled
+                        ? 'bg-[#C2410C]'
+                        : 'bg-stone-300 dark:bg-stone-700'
                     }`}
-                  />
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                        weeklyBackupEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div
+                  className={`space-y-2.5 border-t border-stone-200/70 pt-2.5 dark:border-stone-800 ${
+                    weeklyBackupEnabled ? '' : 'opacity-60'
+                  }`}
+                >
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="setting-weekly-day"
+                        className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                      >
+                        Hari Backup
+                      </label>
+                      <select
+                        id="setting-weekly-day"
+                        value={weeklyBackupDay}
+                        onChange={(e) => {
+                          setWeeklyBackupDay(Number(e.target.value));
+                          setNotifStatus(null);
+                        }}
+                        className="mt-1 w-full rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                      >
+                        {WEEKDAY_OPTIONS.map((day) => (
+                          <option key={day.value} value={day.value}>
+                            {day.full}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="setting-weekly-time"
+                        className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                      >
+                        Jam Backup
+                      </label>
+                      <input
+                        id="setting-weekly-time"
+                        type="time"
+                        value={weeklyBackupTime}
+                        onChange={(e) => {
+                          setWeeklyBackupTime(e.target.value);
+                          setNotifStatus(null);
+                        }}
+                        className="tabular-nums mt-1 w-full rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div>
+                      <label
+                        htmlFor="setting-weekly-title"
+                        className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                      >
+                        Judul Backup
+                      </label>
+                      <input
+                        id="setting-weekly-title"
+                        type="text"
+                        maxLength={60}
+                        value={weeklyBackupTitle}
+                        onChange={(e) => {
+                          setWeeklyBackupTitle(e.target.value);
+                          setNotifStatus(null);
+                        }}
+                        placeholder={DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupTitle}
+                        className="mt-1 w-full rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="setting-weekly-body"
+                        className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                      >
+                        Pesan Backup
+                      </label>
+                      <input
+                        id="setting-weekly-body"
+                        type="text"
+                        maxLength={140}
+                        value={weeklyBackupBody}
+                        onChange={(e) => {
+                          setWeeklyBackupBody(e.target.value);
+                          setNotifStatus(null);
+                        }}
+                        placeholder={DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupBody}
+                        className="mt-1 w-full rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mode Suara & Tes Notifikasi */}
+              <div className="space-y-2.5 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+                <span className="block text-xs font-semibold text-[#1C1917] dark:text-stone-100">
+                  Mode Suara
+                </span>
+                <div className="grid grid-cols-2 items-stretch gap-2">
+                  {(
+                    [
+                      { value: 'default', label: 'Suara Bawaan HP' },
+                      { value: 'silent', label: 'Hening / Tanpa Suara' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = soundMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setSoundMode(opt.value);
+                          setNotifStatus(null);
+                        }}
+                        className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition active:scale-[0.98] ${
+                          active
+                            ? 'border-[#C2410C] bg-[#C2410C] text-white'
+                            : 'border-stone-200/70 bg-white text-[#1C1917] hover:border-stone-300 dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] leading-relaxed text-stone-500 dark:text-stone-400">
+                  Nada dering kustom (MP3/nada lain) bisa diubah lewat Pengaturan HP → Aplikasi →
+                  Wahyu Finansial → Notifikasi.
+                </p>
+
+                <button
+                  type="button"
+                  disabled={isTestingNotif}
+                  onClick={() => void handleTestNotification()}
+                  className="w-full rounded-xl border border-stone-200/70 bg-white px-3 py-2 text-xs font-semibold text-[#C2410C] transition hover:border-[#F97316]/50 active:scale-[0.98] disabled:opacity-60 dark:border-stone-700 dark:bg-[#1F1B18] dark:text-[#FB923C]"
+                >
+                  {isTestingNotif ? 'Menyiapkan tes...' : 'Tes Notifikasi (5 detik)'}
                 </button>
               </div>
             </div>

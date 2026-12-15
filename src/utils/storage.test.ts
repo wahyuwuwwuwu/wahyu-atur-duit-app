@@ -506,7 +506,7 @@ describe('validateAppData v2 & JSON import/export', () => {
     expect(usage.isNearLimit).toBe(false);
   });
 
-  it('keeps settings.notifications optional and backward-compatible while strictly validating when present', () => {
+  it('keeps settings.notifications optional and backward-compatible across v2/v2.2/v2.3 while strictly validating when present', () => {
     // Legacy v2 payload without settings.notifications remains 100% valid
     const legacyV2 = structuredClone(SCHEMA_V2_PAYLOAD);
     delete legacyV2.settings.notifications;
@@ -519,29 +519,67 @@ describe('validateAppData v2 & JSON import/export', () => {
       );
     }
 
-    // Valid notifications round-trips through export & import
+    // Legacy v2.2 payload with skipTuesday only (no v2.3 fields) stays 100% valid & maps days cleanly
+    const legacyV22AllDays = structuredClone(SCHEMA_V2_PAYLOAD);
+    legacyV22AllDays.settings.notifications = {
+      dailyReminderEnabled: true,
+      dailyReminderTime: '20:00',
+      skipTuesday: false,
+      weeklyBackupEnabled: false,
+    };
+    const v22Res = validateAppData(legacyV22AllDays);
+    expect(v22Res.ok).toBe(true);
+    if (v22Res.ok) {
+      const resolved = resolveNotificationSettings(v22Res.data.settings.notifications);
+      expect(resolved.dailyReminderDays).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(resolved.skipTuesday).toBe(false);
+      expect(resolved.soundMode).toBe('default');
+      expect(resolved.weeklyBackupDay).toBe(1);
+      expect(resolved.weeklyBackupTime).toBe('20:30');
+    }
+
+    // Full v2.3 notifications round-trips cleanly through export & import
     const storage = createMemoryStorage();
     const withNotif = structuredClone(SCHEMA_V2_PAYLOAD);
     withNotif.settings.notifications = {
       dailyReminderEnabled: true,
       dailyReminderTime: '19:30',
+      dailyReminderDays: [1, 2, 4, 5, 6, 7],
       skipTuesday: true,
+      dailyReminderTitle: 'Catat Narik Hari Ini',
+      dailyReminderBody: 'Jangan lupa rekap pemasukan dan bensin.',
       weeklyBackupEnabled: true,
+      weeklyBackupDay: 7,
+      weeklyBackupTime: '21:00',
+      weeklyBackupTitle: 'Backup Sabtu Malam',
+      weeklyBackupBody: 'Export file JSON ke Google Drive.',
+      soundMode: 'silent',
     };
     const exported = exportAppDataToJson(withNotif);
     const imported = importAppDataFromJson(exported, storage);
     expect(imported.ok).toBe(true);
-    expect(loadAppData(storage).settings.notifications).toEqual({
-      dailyReminderEnabled: true,
-      dailyReminderTime: '19:30',
-      skipTuesday: true,
-      weeklyBackupEnabled: true,
-    });
+    expect(loadAppData(storage).settings.notifications).toEqual(withNotif.settings.notifications);
 
-    // Rejects malformed notifications object / invalid time / non-boolean flags
+    // Rejects malformed notifications object / invalid time / invalid weekday / invalid soundMode
     const badTime = structuredClone(withNotif);
     badTime.settings.notifications!.dailyReminderTime = '25:99';
     expect(validateAppData(badTime).ok).toBe(false);
+
+    const badWeeklyTime = structuredClone(withNotif);
+    badWeeklyTime.settings.notifications!.weeklyBackupTime = '99:00';
+    expect(validateAppData(badWeeklyTime).ok).toBe(false);
+
+    const badDays = structuredClone(withNotif);
+    badDays.settings.notifications!.dailyReminderDays = [1, 8];
+    expect(validateAppData(badDays).ok).toBe(false);
+
+    const badWeeklyDay = structuredClone(withNotif);
+    badWeeklyDay.settings.notifications!.weeklyBackupDay = 0;
+    expect(validateAppData(badWeeklyDay).ok).toBe(false);
+
+    const badSoundMode = structuredClone(withNotif);
+    (badSoundMode.settings.notifications as unknown as Record<string, unknown>).soundMode = 'loud';
+    expect(validateAppData(badSoundMode).ok).toBe(false);
 
     const badBool = structuredClone(withNotif);
     (badBool.settings.notifications as unknown as Record<string, unknown>).skipTuesday = 'yes';

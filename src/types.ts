@@ -82,11 +82,38 @@ export const CATEGORY_COLOR_PRESETS = [
 
 export type CategoryColorPreset = (typeof CATEGORY_COLOR_PRESETS)[number];
 
+export const NOTIFICATION_SOUND_MODES = ['default', 'silent'] as const;
+
+export type NotificationSoundMode = (typeof NOTIFICATION_SOUND_MODES)[number];
+
 export interface NotificationSettings {
   dailyReminderEnabled: boolean;
   dailyReminderTime: string;
-  skipTuesday: boolean;
+  dailyReminderDays?: number[];
+  skipTuesday?: boolean;
+  dailyReminderTitle?: string;
+  dailyReminderBody?: string;
   weeklyBackupEnabled: boolean;
+  weeklyBackupDay?: number;
+  weeklyBackupTime?: string;
+  weeklyBackupTitle?: string;
+  weeklyBackupBody?: string;
+  soundMode?: NotificationSoundMode;
+}
+
+export interface ResolvedNotificationSettings {
+  dailyReminderEnabled: boolean;
+  dailyReminderTime: string;
+  dailyReminderDays: number[];
+  skipTuesday: boolean;
+  dailyReminderTitle: string;
+  dailyReminderBody: string;
+  weeklyBackupEnabled: boolean;
+  weeklyBackupDay: number;
+  weeklyBackupTime: string;
+  weeklyBackupTitle: string;
+  weeklyBackupBody: string;
+  soundMode: NotificationSoundMode;
 }
 
 export interface AppSettings {

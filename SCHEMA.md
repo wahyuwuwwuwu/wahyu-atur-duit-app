@@ -11,8 +11,16 @@
     "notifications": {
       "dailyReminderEnabled": false,
       "dailyReminderTime": "20:00",
+      "dailyReminderDays": [1, 2, 4, 5, 6, 7],
       "skipTuesday": true,
-      "weeklyBackupEnabled": false
+      "dailyReminderTitle": "Wahyu Finansial",
+      "dailyReminderBody": "Waktunya catat pemasukan & pengeluaran hari ini.",
+      "weeklyBackupEnabled": false,
+      "weeklyBackupDay": 1,
+      "weeklyBackupTime": "20:30",
+      "weeklyBackupTitle": "Backup Wahyu Finansial",
+      "weeklyBackupBody": "Saatnya Export JSON agar data keuangan tetap aman.",
+      "soundMode": "default"
     }
   },
   "wallets": [

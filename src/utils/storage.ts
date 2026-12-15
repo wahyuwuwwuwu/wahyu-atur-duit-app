@@ -9,6 +9,7 @@ import {
   CATEGORY_TYPES,
   DAY_STATUSES,
   LEGACY_SCHEMA_VERSION,
+  NOTIFICATION_SOUND_MODES,
   SCHEMA_VERSION,
   TARGET_LAYOUTS,
   THEMES,
@@ -25,6 +26,8 @@ import {
   type DayStatus,
   type FinancialTarget,
   type NotificationSettings,
+  type NotificationSoundMode,
+  type ResolvedNotificationSettings,
   type TargetLayout,
   type ThemeMode,
   type Transaction,
@@ -40,24 +43,85 @@ import { isValidTargetImageDataUrl, MAX_IMAGE_DATA_URL_LENGTH } from './image';
 export const STORAGE_KEY = 'wahyu-atur-duit:v1';
 export const CORRUPTED_BACKUP_KEY = 'wahyu-atur-duit:v1:corrupted-backup';
 
-export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+export const ALL_WEEKDAYS: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
+export const DEFAULT_DAILY_REMINDER_DAYS: readonly number[] = [1, 2, 4, 5, 6, 7];
+
+export const DEFAULT_NOTIFICATION_SETTINGS: ResolvedNotificationSettings = {
   dailyReminderEnabled: false,
   dailyReminderTime: '20:00',
+  dailyReminderDays: [...DEFAULT_DAILY_REMINDER_DAYS],
   skipTuesday: true,
+  dailyReminderTitle: 'Wahyu Finansial',
+  dailyReminderBody: 'Waktunya catat pemasukan & pengeluaran hari ini.',
   weeklyBackupEnabled: false,
+  weeklyBackupDay: 1,
+  weeklyBackupTime: '20:30',
+  weeklyBackupTitle: 'Backup Wahyu Finansial',
+  weeklyBackupBody: 'Saatnya Export JSON agar data keuangan tetap aman.',
+  soundMode: 'default',
 };
+
+function isWeekdayNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 7;
+}
+
+function normalizeReminderDays(days: readonly number[]): number[] {
+  const unique = new Set<number>();
+  for (const day of days) {
+    if (isWeekdayNumber(day)) unique.add(day);
+  }
+  return Array.from(unique).sort((a, b) => a - b);
+}
 
 export function resolveNotificationSettings(
   notifications?: NotificationSettings,
-): NotificationSettings {
+): ResolvedNotificationSettings {
+  const dailyReminderDays =
+    notifications?.dailyReminderDays !== undefined
+      ? normalizeReminderDays(notifications.dailyReminderDays)
+      : notifications?.skipTuesday === false
+        ? [...ALL_WEEKDAYS]
+        : [...DEFAULT_DAILY_REMINDER_DAYS];
+
+  const dailyReminderTitle = notifications?.dailyReminderTitle?.trim()
+    ? notifications.dailyReminderTitle.trim()
+    : DEFAULT_NOTIFICATION_SETTINGS.dailyReminderTitle;
+  const dailyReminderBody = notifications?.dailyReminderBody?.trim()
+    ? notifications.dailyReminderBody.trim()
+    : DEFAULT_NOTIFICATION_SETTINGS.dailyReminderBody;
+  const weeklyBackupTitle = notifications?.weeklyBackupTitle?.trim()
+    ? notifications.weeklyBackupTitle.trim()
+    : DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupTitle;
+  const weeklyBackupBody = notifications?.weeklyBackupBody?.trim()
+    ? notifications.weeklyBackupBody.trim()
+    : DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupBody;
+
   return {
     dailyReminderEnabled:
       notifications?.dailyReminderEnabled ?? DEFAULT_NOTIFICATION_SETTINGS.dailyReminderEnabled,
     dailyReminderTime:
-      notifications?.dailyReminderTime ?? DEFAULT_NOTIFICATION_SETTINGS.dailyReminderTime,
-    skipTuesday: notifications?.skipTuesday ?? DEFAULT_NOTIFICATION_SETTINGS.skipTuesday,
+      notifications?.dailyReminderTime && isValidTimeHHMM(notifications.dailyReminderTime)
+        ? notifications.dailyReminderTime
+        : DEFAULT_NOTIFICATION_SETTINGS.dailyReminderTime,
+    dailyReminderDays,
+    skipTuesday: !dailyReminderDays.includes(3),
+    dailyReminderTitle,
+    dailyReminderBody,
     weeklyBackupEnabled:
       notifications?.weeklyBackupEnabled ?? DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupEnabled,
+    weeklyBackupDay: isWeekdayNumber(notifications?.weeklyBackupDay)
+      ? notifications.weeklyBackupDay
+      : DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupDay,
+    weeklyBackupTime:
+      notifications?.weeklyBackupTime && isValidTimeHHMM(notifications.weeklyBackupTime)
+        ? notifications.weeklyBackupTime
+        : DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupTime,
+    weeklyBackupTitle,
+    weeklyBackupBody,
+    soundMode:
+      notifications?.soundMode && NOTIFICATION_SOUND_MODE_SET.has(notifications.soundMode)
+        ? notifications.soundMode
+        : DEFAULT_NOTIFICATION_SETTINGS.soundMode,
   };
 }
 
@@ -101,6 +165,7 @@ const TRANSACTION_TYPE_SET = new Set<string>(TRANSACTION_TYPES);
 const CATEGORY_TYPE_SET = new Set<string>(CATEGORY_TYPES);
 const CATEGORY_ICON_SET = new Set<string>(CATEGORY_ICON_KEYS);
 const CATEGORY_COLOR_SET = new Set<string>(CATEGORY_COLOR_PRESETS);
+const NOTIFICATION_SOUND_MODE_SET = new Set<string>(NOTIFICATION_SOUND_MODES);
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_HHMM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -684,21 +749,74 @@ function validateNotificationSettings(raw: unknown): ValidationResult<Notificati
   if (!isValidTimeHHMM(raw.dailyReminderTime)) {
     return fail('settings.notifications.dailyReminderTime harus format HH:mm.');
   }
-  if (typeof raw.skipTuesday !== 'boolean') {
+  if (raw.skipTuesday !== undefined && typeof raw.skipTuesday !== 'boolean') {
     return fail('settings.notifications.skipTuesday harus boolean.');
   }
   if (typeof raw.weeklyBackupEnabled !== 'boolean') {
     return fail('settings.notifications.weeklyBackupEnabled harus boolean.');
   }
-  return {
-    ok: true,
-    data: {
-      dailyReminderEnabled: raw.dailyReminderEnabled,
-      dailyReminderTime: raw.dailyReminderTime,
-      skipTuesday: raw.skipTuesday,
-      weeklyBackupEnabled: raw.weeklyBackupEnabled,
-    },
+
+  let dailyReminderDays: number[] | undefined;
+  if (raw.dailyReminderDays !== undefined) {
+    if (!Array.isArray(raw.dailyReminderDays)) {
+      return fail('settings.notifications.dailyReminderDays harus berupa array hari (1-7).');
+    }
+    const seen = new Set<number>();
+    const validatedDays: number[] = [];
+    for (let i = 0; i < raw.dailyReminderDays.length; i += 1) {
+      const d = raw.dailyReminderDays[i];
+      if (!isWeekdayNumber(d)) {
+        return fail(`settings.notifications.dailyReminderDays[${i}] harus bilangan bulat 1-7.`);
+      }
+      if (!seen.has(d)) {
+        seen.add(d);
+        validatedDays.push(d);
+      }
+    }
+    dailyReminderDays = validatedDays;
+  }
+
+  if (raw.dailyReminderTitle !== undefined && typeof raw.dailyReminderTitle !== 'string') {
+    return fail('settings.notifications.dailyReminderTitle harus string.');
+  }
+  if (raw.dailyReminderBody !== undefined && typeof raw.dailyReminderBody !== 'string') {
+    return fail('settings.notifications.dailyReminderBody harus string.');
+  }
+  if (raw.weeklyBackupDay !== undefined && !isWeekdayNumber(raw.weeklyBackupDay)) {
+    return fail('settings.notifications.weeklyBackupDay harus bilangan bulat 1-7.');
+  }
+  if (raw.weeklyBackupTime !== undefined && !isValidTimeHHMM(raw.weeklyBackupTime)) {
+    return fail('settings.notifications.weeklyBackupTime harus format HH:mm.');
+  }
+  if (raw.weeklyBackupTitle !== undefined && typeof raw.weeklyBackupTitle !== 'string') {
+    return fail('settings.notifications.weeklyBackupTitle harus string.');
+  }
+  if (raw.weeklyBackupBody !== undefined && typeof raw.weeklyBackupBody !== 'string') {
+    return fail('settings.notifications.weeklyBackupBody harus string.');
+  }
+  if (
+    raw.soundMode !== undefined &&
+    (typeof raw.soundMode !== 'string' || !NOTIFICATION_SOUND_MODE_SET.has(raw.soundMode))
+  ) {
+    return fail('settings.notifications.soundMode harus "default" atau "silent".');
+  }
+
+  const data: NotificationSettings = {
+    dailyReminderEnabled: raw.dailyReminderEnabled,
+    dailyReminderTime: raw.dailyReminderTime,
+    weeklyBackupEnabled: raw.weeklyBackupEnabled,
   };
+  if (raw.skipTuesday !== undefined) data.skipTuesday = raw.skipTuesday;
+  if (dailyReminderDays !== undefined) data.dailyReminderDays = dailyReminderDays;
+  if (raw.dailyReminderTitle !== undefined) data.dailyReminderTitle = raw.dailyReminderTitle;
+  if (raw.dailyReminderBody !== undefined) data.dailyReminderBody = raw.dailyReminderBody;
+  if (raw.weeklyBackupDay !== undefined) data.weeklyBackupDay = raw.weeklyBackupDay;
+  if (raw.weeklyBackupTime !== undefined) data.weeklyBackupTime = raw.weeklyBackupTime;
+  if (raw.weeklyBackupTitle !== undefined) data.weeklyBackupTitle = raw.weeklyBackupTitle;
+  if (raw.weeklyBackupBody !== undefined) data.weeklyBackupBody = raw.weeklyBackupBody;
+  if (raw.soundMode !== undefined) data.soundMode = raw.soundMode as NotificationSoundMode;
+
+  return { ok: true, data };
 }
 
 function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppData> {
