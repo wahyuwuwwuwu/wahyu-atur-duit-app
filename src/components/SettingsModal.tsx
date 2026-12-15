@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { AppData, AppSettings, ThemeMode } from '../types';
 import { formatInputRupiah, getTodayIsoDate, parseRupiahInput } from '../utils/journal';
+import { exportTextFile } from '../utils/native';
 import {
   exportAppDataToJson,
   exportDailyLogsToCsv,
@@ -22,18 +23,6 @@ interface SettingsModalProps {
 interface PendingRestore {
   filename: string;
   data: AppData;
-}
-
-function downloadTextFile(filename: string, content: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
 }
 
 export function SettingsModal({
@@ -80,11 +69,35 @@ export function SettingsModal({
     onClose();
   }
 
+  async function triggerExport(
+    label: string,
+    filename: string,
+    content: string,
+    mimeType: string,
+  ) {
+    const res = await exportTextFile({
+      filename,
+      content,
+      mimeType,
+      shareTitle: `${label} — Wahyu Finansial`,
+      dialogTitle: `Simpan atau Bagikan ${label}`,
+    });
+    if (!res.ok) {
+      setBackupStatus({ kind: 'error', message: res.error });
+      return;
+    }
+    if (res.canceled) {
+      setBackupStatus(null);
+      return;
+    }
+    const verb = res.method === 'native-share' ? 'dibagikan' : 'diunduh';
+    setBackupStatus({ kind: 'success', message: `${label} ${verb}: ${filename}` });
+  }
+
   function handleExportJson() {
     const filename = getBackupFilename();
     const json = exportAppDataToJson(data);
-    downloadTextFile(filename, json, 'application/json;charset=utf-8');
-    setBackupStatus({ kind: 'success', message: `Backup diunduh: ${filename}` });
+    void triggerExport('Backup JSON', filename, json, 'application/json;charset=utf-8');
   }
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
@@ -141,24 +154,21 @@ export function SettingsModal({
     const today = getTodayIsoDate();
     const filename = `wahyu-finansial-transaksi-${today}.csv`;
     const csv = exportTransactionsToCsv(data.transactions, data.categories, data.wallets);
-    downloadTextFile(filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
-    setBackupStatus({ kind: 'success', message: `CSV Transaksi diunduh: ${filename}` });
+    void triggerExport('CSV Transaksi', filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
   }
 
   function handleExportDailyCsv() {
     const today = getTodayIsoDate();
     const filename = `wahyu-finansial-jurnal-${today}.csv`;
     const csv = exportDailyLogsToCsv(data.dailyLogs, data.settings.dailyTarget);
-    downloadTextFile(filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
-    setBackupStatus({ kind: 'success', message: `CSV Jurnal diunduh: ${filename}` });
+    void triggerExport('CSV Jurnal', filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
   }
 
   function handleExportUnexpectedCsv() {
     const today = getTodayIsoDate();
     const filename = `wahyu-finansial-mendadak-${today}.csv`;
     const csv = exportUnexpectedExpensesToCsv(data.unexpectedExpenses);
-    downloadTextFile(filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
-    setBackupStatus({ kind: 'success', message: `CSV Mendadak diunduh: ${filename}` });
+    void triggerExport('CSV Mendadak', filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
   }
 
   return (

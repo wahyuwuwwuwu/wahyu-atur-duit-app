@@ -28,6 +28,11 @@ import {
   updateTransactionWithWalletSync,
 } from './utils/finance';
 import { getTodayIsoDate } from './utils/journal';
+import {
+  exitNativeApp,
+  registerAndroidBackButton,
+  resolveAndroidBackAction,
+} from './utils/native';
 import { parseTabFromHash, tabToHash, type TabId } from './utils/navigation';
 import {
   formatLocalIsoTimestamp,
@@ -91,6 +96,11 @@ export default function App() {
   );
   const [txFilterNonce, setTxFilterNonce] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const activeTabRef = useRef<TabId>(activeTab);
+  const settingsOpenRef = useRef(settingsOpen);
+  const tabHistoryRef = useRef<TabId[]>([]);
+  activeTabRef.current = activeTab;
+  settingsOpenRef.current = settingsOpen;
   const [today, setToday] = useState(() => getTodayIsoDate());
   const [storageWarning, setStorageWarning] = useState<string | null>(
     initialLoad.recoveredFromCorruption
@@ -125,6 +135,40 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    return registerAndroidBackButton(() => {
+      const hasOpenModal =
+        settingsOpenRef.current || Boolean(document.querySelector('[role="dialog"]'));
+      const decision = resolveAndroidBackAction({
+        hasOpenModal,
+        activeTab: activeTabRef.current,
+        tabHistory: tabHistoryRef.current,
+      });
+
+      if (decision.action === 'close-modal') {
+        if (settingsOpenRef.current) {
+          setSettingsOpen(false);
+        } else {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        }
+        return;
+      }
+
+      if (decision.action === 'navigate-tab') {
+        tabHistoryRef.current = decision.nextHistory;
+        if (decision.tab !== 'transaksi') {
+          setTxPresetFilter(null);
+        }
+        window.history.replaceState(null, '', tabToHash(decision.tab));
+        setActiveTab(decision.tab);
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        return;
+      }
+
+      void exitNativeApp();
+    });
+  }, []);
+
+  useEffect(() => {
     function syncToday() {
       const current = getTodayIsoDate();
       setToday((prev) => (prev === current ? prev : current));
@@ -145,6 +189,7 @@ export default function App() {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       return;
     }
+    tabHistoryRef.current = [...tabHistoryRef.current.slice(-19), activeTab];
     const nextHash = tabToHash(nextTab);
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;

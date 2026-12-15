@@ -5,3 +5,15 @@ dist-ssr
 .env
 .env.*
 coverage
+
+# Capacitor / Android Gradle build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+*.apk
+*.aab
+*.iml
+.idea/
