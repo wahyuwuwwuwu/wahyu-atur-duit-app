@@ -69,18 +69,18 @@ export function WalletModal({
       onClick={onClose}
     >
       <div
-        className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-[#F3E8DE] bg-white p-5 shadow-xl dark:border-[#332B26] dark:bg-[#1F1B18]"
+        className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-stone-200/70 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h2 id="wallet-modal-title" className="text-base font-bold text-[#1C1917] dark:text-stone-100">
-            {editingWallet ? `Edit Dompet: ${editingWallet.name}` : 'Tambah Dompet Baru'}
+          <h2 id="wallet-modal-title" className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+            {editingWallet ? `Edit ${editingWallet.name}` : 'Tambah Dompet'}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup modal dompet"
-            className="rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-stone-400 dark:hover:bg-[#29231F]"
+            className="rounded-lg p-1.5 text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800"
           >
             <CloseIcon />
           </button>
@@ -88,7 +88,7 @@ export function WalletModal({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
-            <label htmlFor="wallet-name" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
+            <label htmlFor="wallet-name" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
               Nama Dompet
             </label>
             <input
@@ -100,14 +100,14 @@ export function WalletModal({
                 setName(e.target.value);
                 setError('');
               }}
-              placeholder="Mis. BCA, OVO, BRI, Rekening Darurat"
-              className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+              placeholder="Mis. BCA, OVO, BRI"
+              className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-sm font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
             />
           </div>
 
           <div>
-            <label htmlFor="wallet-group" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
-              Kelompok Dompet
+            <label htmlFor="wallet-group" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+              Kelompok
             </label>
             <input
               id="wallet-group"
@@ -118,8 +118,8 @@ export function WalletModal({
                 setGroup(e.target.value);
                 setError('');
               }}
-              placeholder="Mis. Rekening Bank / E-Wallet Lain"
-              className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-sm font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+              placeholder="Mis. Rekening Bank"
+              className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
             />
             <div className="mt-2 flex flex-wrap gap-1.5">
               {WALLET_GROUP_SUGGESTIONS.map((suggestion) => {
@@ -132,10 +132,10 @@ export function WalletModal({
                       setGroup(suggestion);
                       setError('');
                     }}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition active:scale-[0.98] ${
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] ${
                       active
                         ? 'border-[#C2410C] bg-[#C2410C] text-white dark:border-[#EA580C] dark:bg-[#EA580C]'
-                        : 'border-[#F3E8DE] bg-[#FFFBF7] text-[#78716C] hover:bg-[#FFF7ED] dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-300'
+                        : 'border-stone-200/70 bg-stone-50/80 text-stone-600 hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300'
                     }`}
                   >
                     {suggestion}
@@ -146,11 +146,11 @@ export function WalletModal({
           </div>
 
           <div>
-            <label htmlFor="wallet-balance" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
-              {editingWallet ? 'Saldo Riil (Rp)' : 'Saldo Awal (Rp)'}
+            <label htmlFor="wallet-balance" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+              {editingWallet ? 'Saldo Riil' : 'Saldo Awal'}
             </label>
             <div className="relative mt-1">
-              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-semibold text-[#78716C]">
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-medium text-stone-400">
                 Rp
               </span>
               <input
@@ -160,27 +160,27 @@ export function WalletModal({
                 value={formatInputRupiah(balance)}
                 onChange={(e) => setBalance(parseRupiahInput(e.target.value))}
                 placeholder="0"
-                className="tabular-nums w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] py-2.5 pr-3 pl-9 text-sm font-bold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-2.5 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor="wallet-note" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
-              Catatan (Opsional)
+            <label htmlFor="wallet-note" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+              Catatan
             </label>
             <input
               id="wallet-note"
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Mis. Rekening khusus tabungan motor"
-              className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-sm text-[#1C1917] placeholder:text-[#78716C]/60 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+              placeholder="Opsional"
+              className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm text-[#1C1917] placeholder:text-stone-400 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
             />
           </div>
 
           {error && (
-            <p role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400">
+            <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
               {error}
             </p>
           )}
@@ -189,15 +189,15 @@ export function WalletModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-4 py-2 text-xs font-semibold text-[#78716C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-stone-300 dark:hover:bg-[#29231F]"
+              className="rounded-xl px-4 py-2 text-xs font-medium text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-300 dark:hover:bg-stone-800"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+              className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
             >
-              {editingWallet ? 'Simpan Perubahan' : 'Tambah Dompet'}
+              {editingWallet ? 'Simpan' : 'Tambah Dompet'}
             </button>
           </div>
         </form>

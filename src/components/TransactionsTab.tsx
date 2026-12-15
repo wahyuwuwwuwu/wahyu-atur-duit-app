@@ -376,16 +376,21 @@ export function TransactionsTab({
 
   return (
     <div className="space-y-5">
+      {/* Page Title */}
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+          Transaksi
+        </h1>
+        <span className="tabular-nums text-xs text-stone-500 dark:text-stone-400">
+          {transactions.length} catatan
+        </span>
+      </div>
+
       {/* Quick Preset 1-Tap Bar */}
       <section aria-label="Preset Cepat 1-Tap">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold tracking-wide text-[#78716C] uppercase dark:text-stone-400">
-            Preset Cepat 1-Tap
-          </h2>
-          <span className="text-[11px] text-[#78716C] dark:text-stone-500">
-            Tap → isi nominal → simpan
-          </span>
-        </div>
+        <h2 className="text-xs font-medium text-stone-500 dark:text-stone-400">
+          Preset Cepat
+        </h2>
         <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
           {QUICK_PRESETS.map((preset) => {
             const active = activePresetId === preset.id;
@@ -394,10 +399,10 @@ export function TransactionsTab({
                 key={preset.id}
                 type="button"
                 onClick={() => applyPreset(preset)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-[0.98] ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
                   active
-                    ? 'border-[#F97316] bg-[#F97316] text-white shadow-xs'
-                    : 'border-[#F3E8DE] bg-white text-[#1C1917] hover:border-[#F97316]/50 hover:bg-[#FFF7ED] dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200 dark:hover:bg-[#29231F]'
+                    ? 'border-[#C2410C] bg-[#C2410C] text-white shadow-xs dark:border-[#EA580C] dark:bg-[#EA580C]'
+                    : 'border-stone-200/70 bg-white text-[#1C1917] hover:border-stone-300 dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200 dark:hover:border-stone-700'
                 }`}
               >
                 <CategoryIcon name={preset.icon} className="h-3.5 w-3.5" />
@@ -412,38 +417,38 @@ export function TransactionsTab({
       <form
         ref={formRef}
         onSubmit={handleSubmit}
-        className="rounded-2xl border border-[#F3E8DE] bg-white p-4 shadow-xs dark:border-[#332B26] dark:bg-[#1F1B18]"
+        className="rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[#1C1917] dark:text-stone-100">
+          <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
             {editingTx ? 'Edit Transaksi' : 'Catat Transaksi'}
           </h2>
           {editingTx && (
             <button
               type="button"
               onClick={resetFormForNextEntry}
-              className="rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-xs font-semibold text-[#F97316] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:bg-orange-950/40 dark:text-[#FB923C]"
+              className="rounded-lg px-2 py-1 text-xs font-medium text-[#C2410C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-[#FB923C] dark:hover:bg-orange-950/40"
             >
               Batal Edit
             </button>
           )}
         </div>
 
-        {/* Toggle Pemasukan / Pengeluaran / Pindah Saldo */}
-        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] p-1 dark:border-[#332B26] dark:bg-[#161311]">
+        {/* Toggle Masuk / Keluar / Transfer */}
+        <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-stone-200/70 bg-stone-50/80 p-1 dark:border-stone-800 dark:bg-[#161311]">
           {([
-            { id: 'income', label: 'Pemasukan', activeClass: 'bg-emerald-600 text-white' },
-            { id: 'expense', label: 'Pengeluaran', activeClass: 'bg-red-600 text-white' },
-            { id: 'transfer', label: 'Pindah Saldo', activeClass: 'bg-[#F97316] text-white' },
+            { id: 'income', label: 'Masuk', activeClass: 'bg-emerald-600 text-white' },
+            { id: 'expense', label: 'Keluar', activeClass: 'bg-red-600 text-white' },
+            { id: 'transfer', label: 'Transfer', activeClass: 'bg-[#C2410C] text-white dark:bg-[#EA580C]' },
           ] as const).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => switchType(tab.id)}
-              className={`rounded-lg py-2 text-xs font-bold transition active:scale-[0.98] ${
+              className={`rounded-lg py-2 text-xs font-semibold transition active:scale-[0.98] ${
                 txType === tab.id
                   ? `${tab.activeClass} shadow-xs`
-                  : 'text-[#78716C] hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
               }`}
             >
               {tab.label}
@@ -454,11 +459,11 @@ export function TransactionsTab({
         <div className="mt-4 space-y-4">
           {/* Input Nominal Besar */}
           <div>
-            <label htmlFor="tx-amount" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
+            <label htmlFor="tx-amount" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
               Nominal
             </label>
             <div className="relative mt-1">
-              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-bold text-[#78716C]">
+              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-semibold text-stone-400">
                 Rp
               </span>
               <input
@@ -472,21 +477,21 @@ export function TransactionsTab({
                   setFormError('');
                 }}
                 placeholder="0"
-                className={`tabular-nums w-full rounded-2xl border border-[#F3E8DE] bg-[#FFFBF7] py-3.5 pr-4 pl-11 text-2xl font-extrabold placeholder:text-[#78716C]/50 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:focus:border-[#FB923C] ${
+                className={`tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-3 pr-4 pl-11 text-2xl font-bold placeholder:text-stone-400/70 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:focus:border-[#FB923C] ${
                   txType === 'income'
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : txType === 'expense'
                       ? 'text-red-600 dark:text-red-400'
-                      : 'text-[#F97316] dark:text-[#FB923C]'
+                      : 'text-[#C2410C] dark:text-[#FB923C]'
                 }`}
               />
             </div>
           </div>
 
           {/* Tanggal & Jam */}
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0">
-              <label htmlFor="tx-date" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+              <label htmlFor="tx-date" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
                 Tanggal
               </label>
               <input
@@ -495,11 +500,11 @@ export function TransactionsTab({
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="mt-1 w-full min-w-0 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-2.5 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
               />
             </div>
             <div className="min-w-0">
-              <label htmlFor="tx-time" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+              <label htmlFor="tx-time" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
                 Jam
               </label>
               <input
@@ -508,15 +513,15 @@ export function TransactionsTab({
                 required
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
-                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-2.5 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
               />
             </div>
           </div>
 
           {/* Pemilih Dompet (& Dompet Tujuan jika transfer) */}
-          <div className={txType === 'transfer' ? 'grid grid-cols-2 gap-2.5' : ''}>
+          <div className={txType === 'transfer' ? 'grid grid-cols-2 gap-3' : ''}>
             <div className="min-w-0">
-              <label htmlFor="tx-wallet" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+              <label htmlFor="tx-wallet" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
                 {txType === 'transfer' ? 'Dari Dompet' : 'Dompet'}
               </label>
               <select
@@ -529,7 +534,7 @@ export function TransactionsTab({
                     setToWalletId(findOtherWallet(wallets, nextFrom));
                   }
                 }}
-                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
               >
                 {wallets.map((w) => (
                   <option key={w.id} value={w.id}>
@@ -541,19 +546,19 @@ export function TransactionsTab({
 
             {txType === 'transfer' && (
               <div className="min-w-0">
-                <label htmlFor="tx-to-wallet" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
-                  Ke Dompet Tujuan
+                <label htmlFor="tx-to-wallet" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Ke Dompet
                 </label>
                 {wallets.length < 2 ? (
-                  <p className="mt-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                    Butuh minimal 2 dompet untuk transfer.
+                  <p className="mt-1 rounded-xl border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                    Minimal 2 dompet untuk transfer.
                   </p>
                 ) : (
                   <select
                     id="tx-to-wallet"
                     value={effectiveToWalletId}
                     onChange={(e) => setToWalletId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                    className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
                   >
                     {wallets
                       .filter((w) => w.id !== effectiveWalletId)
@@ -572,12 +577,11 @@ export function TransactionsTab({
           {clampCheck.clamped && (
             <p
               role="alert"
-              className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+              className="rounded-xl border border-amber-300/80 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
             >
-              Saldo <strong>{clampCheck.walletName}</strong> saat ini{' '}
-              <span className="tabular-nums font-bold">{formatRupiah(clampCheck.available)}</span>{' '}
-              (kurang <span className="tabular-nums font-bold">{formatRupiah(clampCheck.shortage)}</span>).
-              Jika disimpan, saldo dompet otomatis menjadi Rp0.
+              Saldo <strong>{clampCheck.walletName}</strong> tersisa{' '}
+              <span className="tabular-nums font-semibold">{formatRupiah(clampCheck.available)}</span>{' '}
+              (kurang <span className="tabular-nums font-semibold">{formatRupiah(clampCheck.shortage)}</span>) — akan menjadi Rp0.
             </p>
           )}
 
@@ -585,10 +589,10 @@ export function TransactionsTab({
           {txType !== 'transfer' && (
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#78716C] dark:text-stone-300">
+                <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
                   Kategori
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                   {selectedCategory && selectedCategory.type === txType && (
                     <button
                       type="button"
@@ -596,9 +600,9 @@ export function TransactionsTab({
                         setEditingCategory(selectedCategory);
                         setCatModalOpen(true);
                       }}
-                      className="text-[11px] font-semibold text-[#78716C] transition hover:text-[#F97316] active:scale-[0.98] dark:text-stone-400 dark:hover:text-[#FB923C]"
+                      className="text-xs font-medium text-stone-500 transition hover:text-[#1C1917] active:scale-[0.98] dark:text-stone-400 dark:hover:text-stone-200"
                     >
-                      Edit Terpilih
+                      Edit
                     </button>
                   )}
                   <button
@@ -607,7 +611,7 @@ export function TransactionsTab({
                       setEditingCategory(null);
                       setCatModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#F97316] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
+                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#C2410C] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
                   >
                     <PlusIcon className="h-3 w-3" />
                     Kategori
@@ -615,7 +619,7 @@ export function TransactionsTab({
                 </div>
               </div>
 
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              <div className="mt-2 grid grid-cols-2 items-stretch gap-2">
                 {visibleCategories.map((cat) => {
                   const active = cat.id === categoryId;
                   const style = CATEGORY_COLOR_STYLES[cat.color];
@@ -624,10 +628,10 @@ export function TransactionsTab({
                       key={cat.id}
                       type="button"
                       onClick={() => setCategoryId(cat.id)}
-                      className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition active:scale-[0.98] ${
+                      className={`flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition active:scale-[0.98] ${
                         active
-                          ? 'border-[#F97316] bg-[#FFF7ED] text-[#1C1917] shadow-xs dark:border-[#FB923C] dark:bg-orange-950/40 dark:text-stone-100'
-                          : 'border-[#F3E8DE] bg-[#FFFBF7] text-[#1C1917] hover:bg-[#FFF7ED]/70 dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-300'
+                          ? 'border-[#F97316] bg-[#FFF7ED] text-[#1C1917] dark:border-[#FB923C] dark:bg-orange-950/35 dark:text-stone-100'
+                          : 'border-stone-200/70 bg-stone-50/70 text-[#1C1917] hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300'
                       }`}
                     >
                       <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${style.badge}`}>
@@ -641,19 +645,19 @@ export function TransactionsTab({
             </div>
           )}
 
-          {/* Optional Day Status on Income (for active work days & merintis tracking) */}
+          {/* Optional Day Status on Income */}
           {txType === 'income' && (
             <div>
-              <label htmlFor="tx-day-status" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
-                Status Hari Kerja (Opsional)
+              <label htmlFor="tx-day-status" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                Status Hari
               </label>
               <select
                 id="tx-day-status"
                 value={dayStatus}
                 onChange={(e) => setDayStatus(e.target.value as DayStatus | '')}
-                className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+                className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
               >
-                <option value="">Tanpa status hari</option>
+                <option value="">Tanpa status</option>
                 {DAY_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -665,7 +669,7 @@ export function TransactionsTab({
 
           {/* Catatan */}
           <div>
-            <label htmlFor="tx-note" className="block text-xs font-medium text-[#78716C] dark:text-stone-300">
+            <label htmlFor="tx-note" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
               Catatan
             </label>
             <input
@@ -673,35 +677,35 @@ export function TransactionsTab({
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Mis. Isi Pertalite, makan siang, pindah ke brankas..."
-              className="mt-1 w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-sm text-[#1C1917] placeholder:text-[#78716C]/60 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100"
+              placeholder="Catatan singkat (opsional)"
+              className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm text-[#1C1917] placeholder:text-stone-400 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
             />
           </div>
 
           {formError && (
-            <p className="text-xs font-semibold text-red-600 dark:text-red-400">{formError}</p>
+            <p className="text-xs font-medium text-red-600 dark:text-red-400">{formError}</p>
           )}
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-[#C2410C] py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
           >
             {editingTx ? 'Perbarui Transaksi' : 'Simpan Transaksi'}
           </button>
 
           {savedFeedback && (
-            <p role="status" className="text-center text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            <p role="status" className="text-center text-xs font-medium text-emerald-600 dark:text-emerald-400">
               ✓ {savedFeedback}
             </p>
           )}
         </div>
       </form>
 
-      {/* Riwayat Keseluruhan (All-Time History) */}
+      {/* Riwayat Keseluruhan */}
       <section aria-label="Riwayat Transaksi" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[#1C1917] dark:text-stone-100">
-            Riwayat Transaksi ({filteredTotals.count})
+          <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+            Riwayat <span className="tabular-nums font-normal text-stone-500 dark:text-stone-400">({filteredTotals.count})</span>
           </h2>
           {hasActiveFilter && (
             <button
@@ -710,7 +714,7 @@ export function TransactionsTab({
                 setFilter(DEFAULT_TRANSACTION_FILTER);
                 setShowDateRange(false);
               }}
-              className="text-xs font-bold text-[#F97316] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
+              className="text-xs font-semibold text-[#C2410C] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
             >
               Reset Filter
             </button>
@@ -718,7 +722,7 @@ export function TransactionsTab({
         </div>
 
         {/* Type Filter Pills */}
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-4 gap-1 rounded-xl border border-stone-200/70 bg-white p-1 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
           {([
             { id: 'all', label: 'Semua' },
             { id: 'income', label: 'Masuk' },
@@ -729,10 +733,10 @@ export function TransactionsTab({
               key={pill.id}
               type="button"
               onClick={() => setFilter((prev) => ({ ...prev, type: pill.id }))}
-              className={`rounded-xl border py-1.5 text-xs font-bold transition active:scale-[0.98] ${
+              className={`rounded-lg py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
                 filter.type === pill.id
-                  ? 'border-[#F97316] bg-[#F97316] text-white'
-                  : 'border-[#F3E8DE] bg-white text-[#78716C] hover:bg-[#FFF7ED] dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-300'
+                  ? 'bg-[#C2410C] text-white dark:bg-[#EA580C]'
+                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
               }`}
             >
               {pill.label}
@@ -745,17 +749,17 @@ export function TransactionsTab({
           type="search"
           value={filter.query}
           onChange={(e) => setFilter((prev) => ({ ...prev, query: e.target.value }))}
-          placeholder="Cari catatan, kategori, dompet..."
-          className="w-full rounded-xl border border-[#F3E8DE] bg-white px-3 py-2 text-sm text-[#1C1917] placeholder:text-[#78716C]/70 focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-100"
+          placeholder="Cari transaksi..."
+          className="w-full rounded-xl border border-stone-200/70 bg-white px-3 py-2 text-sm text-[#1C1917] placeholder:text-stone-400 focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-100"
         />
 
         {/* Month, Category, Wallet Filters */}
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-2">
           <select
             aria-label="Filter bulan"
             value={filter.month}
             onChange={(e) => setFilter((prev) => ({ ...prev, month: e.target.value }))}
-            className="rounded-xl border border-[#F3E8DE] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+            className="rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
           >
             <option value="ALL">Semua Bulan</option>
             {availableMonths.map((month) => (
@@ -769,7 +773,7 @@ export function TransactionsTab({
             aria-label="Filter kategori"
             value={filter.categoryId}
             onChange={(e) => setFilter((prev) => ({ ...prev, categoryId: e.target.value }))}
-            className="rounded-xl border border-[#F3E8DE] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+            className="rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
           >
             <option value="ALL">Semua Kategori</option>
             {categories.map((cat) => (
@@ -783,7 +787,7 @@ export function TransactionsTab({
             aria-label="Filter dompet"
             value={filter.walletId}
             onChange={(e) => setFilter((prev) => ({ ...prev, walletId: e.target.value }))}
-            className="rounded-xl border border-[#F3E8DE] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+            className="rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
           >
             <option value="ALL">Semua Dompet</option>
             {wallets.map((w) => (
@@ -799,27 +803,27 @@ export function TransactionsTab({
           <button
             type="button"
             onClick={() => setShowDateRange((v) => !v)}
-            className="text-[11px] font-semibold text-[#78716C] transition hover:text-[#F97316] dark:text-stone-400 dark:hover:text-[#FB923C]"
+            className="text-xs font-medium text-stone-500 transition hover:text-[#C2410C] dark:text-stone-400 dark:hover:text-[#FB923C]"
           >
             {showDateRange || filter.dateFrom || filter.dateTo
-              ? '▾ Sembunyikan Rentang Tanggal'
-              : '▸ Filter Rentang Tanggal'}
+              ? '▾ Tutup Rentang Tanggal'
+              : '▸ Rentang Tanggal'}
           </button>
           {(showDateRange || filter.dateFrom || filter.dateTo) && (
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
+            <div className="mt-2 grid grid-cols-2 gap-2">
               <input
                 type="date"
                 aria-label="Dari tanggal"
                 value={filter.dateFrom}
                 onChange={(e) => setFilter((prev) => ({ ...prev, dateFrom: e.target.value }))}
-                className="rounded-xl border border-[#F3E8DE] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+                className="tabular-nums rounded-xl border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
               />
               <input
                 type="date"
                 aria-label="Sampai tanggal"
                 value={filter.dateTo}
                 onChange={(e) => setFilter((prev) => ({ ...prev, dateTo: e.target.value }))}
-                className="rounded-xl border border-[#F3E8DE] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-[#332B26] dark:bg-[#1F1B18] dark:text-stone-200"
+                className="tabular-nums rounded-xl border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
               />
             </div>
           )}
@@ -827,23 +831,23 @@ export function TransactionsTab({
 
         {/* Filtered Totals Strip */}
         {filteredTotals.count > 0 && (
-          <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#F3E8DE] bg-white p-2.5 text-center dark:border-[#332B26] dark:bg-[#1F1B18]">
+          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-stone-200/70 bg-white p-3 text-center shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
             <div>
-              <span className="block text-[11px] text-[#78716C] dark:text-stone-400">Masuk</span>
-              <span className="tabular-nums text-xs font-bold text-emerald-600 dark:text-emerald-400">
+              <span className="block text-xs text-stone-500 dark:text-stone-400">Masuk</span>
+              <span className="tabular-nums text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                 {formatRupiah(filteredTotals.totalIncome)}
               </span>
             </div>
             <div>
-              <span className="block text-[11px] text-[#78716C] dark:text-stone-400">Keluar</span>
-              <span className="tabular-nums text-xs font-bold text-red-600 dark:text-red-400">
+              <span className="block text-xs text-stone-500 dark:text-stone-400">Keluar</span>
+              <span className="tabular-nums text-xs font-semibold text-red-600 dark:text-red-400">
                 {formatRupiah(filteredTotals.totalExpense)}
               </span>
             </div>
             <div>
-              <span className="block text-[11px] text-[#78716C] dark:text-stone-400">Netto</span>
+              <span className="block text-xs text-stone-500 dark:text-stone-400">Netto</span>
               <span
-                className={`tabular-nums text-xs font-bold ${
+                className={`tabular-nums text-xs font-semibold ${
                   filteredTotals.net >= 0
                     ? 'text-[#1C1917] dark:text-stone-100'
                     : 'text-red-600 dark:text-red-400'
@@ -857,40 +861,40 @@ export function TransactionsTab({
 
         {/* Date-Grouped All-Time List */}
         {groupedByDate.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#E7D7C9] bg-white/70 p-6 text-center dark:border-[#332B26] dark:bg-[#1F1B18]/60">
+          <div className="rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center dark:border-stone-800 dark:bg-[#1F1B18]/60">
             <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
               Belum ada transaksi
             </p>
-            <p className="mt-1 text-xs text-[#78716C] dark:text-stone-400">
-              {hasActiveFilter
-                ? 'Coba ubah atau reset filter di atas.'
-                : 'Tap salah satu Preset Cepat di atas untuk mulai mencatat.'}
-            </p>
+            {hasActiveFilter && (
+              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                Ubah atau reset filter di atas.
+              </p>
+            )}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {groupedByDate.map((group) => (
               <div key={group.date} className="space-y-2">
                 <div className="flex items-center justify-between px-1 text-xs">
-                  <span className="font-bold text-[#1C1917] dark:text-stone-200">
+                  <span className="font-semibold text-[#1C1917] dark:text-stone-200">
                     {formatIndonesianDate(group.date)}
                   </span>
-                  <span className="tabular-nums text-[11px] font-semibold text-[#78716C] dark:text-stone-400">
+                  <span className="tabular-nums text-xs text-stone-500 dark:text-stone-400">
                     {group.totalIncome > 0 && (
-                      <span className="text-emerald-600 dark:text-emerald-400">
+                      <span className="font-medium text-emerald-600 dark:text-emerald-400">
                         +{formatRupiah(group.totalIncome)}
                       </span>
                     )}
                     {group.totalIncome > 0 && group.totalExpense > 0 && ' · '}
                     {group.totalExpense > 0 && (
-                      <span className="text-red-600 dark:text-red-400">
+                      <span className="font-medium text-red-600 dark:text-red-400">
                         -{formatRupiah(group.totalExpense)}
                       </span>
                     )}
                   </span>
                 </div>
 
-                <div className="divide-y divide-[#F3E8DE] overflow-hidden rounded-2xl border border-[#F3E8DE] bg-white shadow-xs dark:divide-[#332B26] dark:border-[#332B26] dark:bg-[#1F1B18]">
+                <div className="divide-y divide-stone-200/70 overflow-hidden rounded-2xl border border-stone-200/70 bg-white shadow-xs dark:divide-stone-800 dark:border-stone-800 dark:bg-[#1F1B18]">
                   {group.transactions.map((tx) => {
                     const cat = categoryById.get(tx.categoryId);
                     const fromWallet = walletById.get(tx.walletId)?.name ?? tx.walletId;
@@ -903,12 +907,12 @@ export function TransactionsTab({
                       : CATEGORY_COLOR_STYLES.orange;
 
                     return (
-                      <article key={tx.id} className="p-3">
-                        <div className="flex items-start gap-2.5">
+                      <article key={tx.id} className="p-3.5">
+                        <div className="flex items-start gap-3">
                           <span
                             className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                               tx.type === 'transfer'
-                                ? 'bg-[#FFEDD5] text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]'
+                                ? 'bg-[#FFF7ED] text-[#C2410C] dark:bg-orange-950/50 dark:text-[#FB923C]'
                                 : catStyle.badge
                             }`}
                           >
@@ -922,19 +926,19 @@ export function TransactionsTab({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <p className="truncate text-sm font-bold text-[#1C1917] dark:text-stone-100">
+                                <p className="truncate text-sm font-semibold text-[#1C1917] dark:text-stone-100">
                                   {tx.type === 'transfer'
                                     ? `${fromWallet} → ${toWallet}`
                                     : (cat?.name ?? 'Kategori')}
                                 </p>
-                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#78716C] dark:text-stone-400">
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
                                   <span className="tabular-nums">{tx.time}</span>
                                   <span>·</span>
                                   <span>
                                     {tx.type === 'transfer' ? 'Transfer' : fromWallet}
                                   </span>
                                   {tx.dayStatus && (
-                                    <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C] dark:bg-orange-950/50 dark:text-[#FB923C]">
+                                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-medium text-stone-600 dark:bg-stone-800 dark:text-stone-300">
                                       {tx.dayStatus}
                                     </span>
                                   )}
@@ -942,12 +946,12 @@ export function TransactionsTab({
                               </div>
 
                               <p
-                                className={`tabular-nums shrink-0 text-sm font-extrabold ${
+                                className={`tabular-nums shrink-0 text-right text-sm font-bold ${
                                   tx.type === 'income'
                                     ? 'text-emerald-600 dark:text-emerald-400'
                                     : tx.type === 'expense'
                                       ? 'text-red-600 dark:text-red-400'
-                                      : 'text-[#F97316] dark:text-[#FB923C]'
+                                      : 'text-[#C2410C] dark:text-[#FB923C]'
                                 }`}
                               >
                                 {tx.type === 'income'
@@ -960,7 +964,7 @@ export function TransactionsTab({
                             </div>
 
                             {tx.note && (
-                              <p className="mt-1 text-xs text-[#78716C] dark:text-stone-300">
+                              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
                                 {tx.note}
                               </p>
                             )}
@@ -969,7 +973,7 @@ export function TransactionsTab({
                               <button
                                 type="button"
                                 onClick={() => handleEditTx(tx)}
-                                className="rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#F97316] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-[#FB923C] dark:hover:bg-orange-950/40"
+                                className="rounded-lg px-2 py-0.5 text-xs font-medium text-stone-500 transition hover:bg-stone-100 hover:text-[#1C1917] active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-200"
                               >
                                 Edit
                               </button>
@@ -978,14 +982,14 @@ export function TransactionsTab({
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteTx(tx.id)}
-                                    className="rounded-lg bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white transition hover:bg-red-700 active:scale-[0.98]"
+                                    className="rounded-lg bg-red-600 px-2.5 py-0.5 text-xs font-semibold text-white transition hover:bg-red-700 active:scale-[0.98]"
                                   >
-                                    Yakin Hapus?
+                                    Hapus?
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteId(null)}
-                                    className="rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-[#78716C] hover:bg-[#FFF7ED] dark:text-stone-400"
+                                    className="rounded-lg px-2 py-0.5 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
                                   >
                                     Batal
                                   </button>
@@ -994,7 +998,7 @@ export function TransactionsTab({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(tx.id)}
-                                  className="rounded-lg px-2 py-0.5 text-[11px] font-semibold text-red-600 transition hover:bg-red-50 active:scale-[0.98] dark:text-red-400 dark:hover:bg-red-950/40"
+                                  className="rounded-lg px-2 py-0.5 text-xs font-medium text-red-600 transition hover:bg-red-50 active:scale-[0.98] dark:text-red-400 dark:hover:bg-red-950/40"
                                 >
                                   Hapus
                                 </button>

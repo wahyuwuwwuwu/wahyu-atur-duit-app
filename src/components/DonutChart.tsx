@@ -105,10 +105,10 @@ export function DonutChart({
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           {isEmpty ? (
             <div className="max-w-[122px] text-center">
-              <p className="text-[11px] font-semibold text-[#78716C] dark:text-stone-400">
+              <p className="text-xs font-medium text-stone-500 dark:text-stone-400">
                 {emptyText}
               </p>
-              <p className="tabular-nums mt-0.5 text-sm font-extrabold text-[#78716C] dark:text-stone-400">
+              <p className="tabular-nums mt-0.5 text-sm font-bold text-stone-500 dark:text-stone-400">
                 Rp0
               </p>
             </div>
@@ -123,26 +123,23 @@ export function DonutChart({
                 className="h-2 w-2 rounded-full"
                 style={{ backgroundColor: selectedSegment.colorHex }}
               />
-              <span className="mt-1 line-clamp-2 text-[11px] font-bold leading-tight text-[#1C1917] dark:text-stone-100">
+              <span className="mt-1 line-clamp-2 text-[11px] font-semibold leading-tight text-[#1C1917] dark:text-stone-100">
                 {selectedSegment.name}
               </span>
-              <span className="tabular-nums mt-0.5 text-xs font-extrabold text-[#1C1917] dark:text-stone-100">
+              <span className="tabular-nums mt-0.5 text-xs font-bold text-[#1C1917] dark:text-stone-100">
                 {formatRupiah(selectedSegment.amount)}
               </span>
-              <span className="tabular-nums text-[11px] font-bold text-[#C2410C] dark:text-[#FB923C]">
+              <span className="tabular-nums text-[11px] font-semibold text-[#C2410C] dark:text-[#FB923C]">
                 {selectedSegment.percent}%
               </span>
             </button>
           ) : (
             <div className="max-w-[126px] text-center">
-              <p className="text-[10px] font-semibold text-[#78716C] dark:text-stone-400">
+              <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
                 {totalLabel}
               </p>
-              <p className="tabular-nums mt-0.5 text-sm font-extrabold leading-tight text-[#1C1917] dark:text-stone-100">
+              <p className="tabular-nums mt-0.5 text-sm font-bold leading-tight text-[#1C1917] dark:text-stone-100">
                 {formatRupiah(data.total)}
-              </p>
-              <p className="mt-0.5 text-[9px] font-medium text-[#78716C] dark:text-stone-400">
-                Tap irisan / legend
               </p>
             </div>
           )}
@@ -154,7 +151,7 @@ export function DonutChart({
         <div
           role="list"
           aria-label={`Legend ${totalLabel}`}
-          className="grid grid-cols-2 gap-2"
+          className="grid grid-cols-2 items-stretch gap-2"
         >
           {data.segments.map((seg) => {
             const isSelected = selectedSegment?.id === seg.id;
@@ -167,20 +164,20 @@ export function DonutChart({
                 onClick={() => toggleSegment(seg.id)}
                 className={`flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left transition active:scale-[0.98] ${
                   isSelected
-                    ? 'border-[#F97316] bg-[#FFF7ED] shadow-2xs dark:border-[#FB923C] dark:bg-orange-950/35'
-                    : 'border-[#F3E8DE] bg-[#FFFBF7] hover:bg-[#FFF7ED]/70 dark:border-[#332B26] dark:bg-[#161311] dark:hover:bg-[#29231F]'
+                    ? 'border-[#F97316] bg-[#FFF7ED] dark:border-[#FB923C] dark:bg-orange-950/35'
+                    : 'border-stone-200/70 bg-stone-50/70 hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:hover:border-stone-700'
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    className="h-2 w-2 shrink-0 rounded-full"
                     style={{ backgroundColor: seg.colorHex }}
                   />
-                  <span className="truncate text-[11px] font-semibold text-[#1C1917] dark:text-stone-200">
+                  <span className="truncate text-xs font-medium text-[#1C1917] dark:text-stone-200">
                     {seg.name}
                   </span>
                 </div>
-                <span className="tabular-nums shrink-0 text-[11px] font-bold text-[#C2410C] dark:text-[#FB923C]">
+                <span className="tabular-nums shrink-0 text-xs font-semibold text-[#C2410C] dark:text-[#FB923C]">
                   {seg.percent}%
                 </span>
               </button>

@@ -170,18 +170,18 @@ export function SettingsModal({
       onClick={onClose}
     >
       <div
-        className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-[#F3E8DE] bg-white p-5 shadow-xl dark:border-[#332B26] dark:bg-[#1F1B18]"
+        className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-stone-200/70 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h2 id="settings-title" className="text-base font-bold text-[#1C1917] dark:text-stone-100">
-            Pengaturan &amp; Backup
+          <h2 id="settings-title" className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+            Pengaturan
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup pengaturan"
-            className="rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-stone-400 dark:hover:bg-[#29231F]"
+            className="rounded-lg p-1.5 text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800"
           >
             <CloseIcon />
           </button>
@@ -190,11 +190,11 @@ export function SettingsModal({
         {/* Parameter & Tema */}
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
-            <label htmlFor="setting-daily-target" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
-              Target Bersih Harian (Status Narik)
+            <label htmlFor="setting-daily-target" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+              Target Harian
             </label>
             <div className="relative mt-1">
-              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-medium text-[#78716C]">
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-medium text-stone-400">
                 Rp
               </span>
               <input
@@ -204,28 +204,28 @@ export function SettingsModal({
                 value={formatInputRupiah(dailyTarget)}
                 onChange={(e) => setDailyTarget(parseRupiahInput(e.target.value))}
                 placeholder="120.000"
-                className="tabular-nums w-full rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] py-2.5 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-2.5 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0">
-              <label htmlFor="setting-merintis-start" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
-                Mulai Fase Merintis
+              <label htmlFor="setting-merintis-start" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                Mulai Merintis
               </label>
               <input
                 id="setting-merintis-start"
                 type="date"
                 value={merintisStartDate}
                 onChange={(e) => setMerintisStartDate(e.target.value)}
-                className="mt-1 w-full min-w-0 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-2.5 py-2.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
               />
             </div>
 
             <div className="min-w-0">
-              <label htmlFor="setting-merintis-days" className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
-                Total Hari Target
+              <label htmlFor="setting-merintis-days" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                Total Hari
               </label>
               <input
                 id="setting-merintis-days"
@@ -234,16 +234,16 @@ export function SettingsModal({
                 value={merintisTotalDays === 0 ? '' : String(merintisTotalDays)}
                 onChange={(e) => setMerintisTotalDays(parseRupiahInput(e.target.value))}
                 placeholder="72"
-                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2.5 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
               />
             </div>
           </div>
 
           <div>
-            <span className="block text-xs font-semibold text-[#78716C] dark:text-stone-300">
-              Mode Tampilan
+            <span className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+              Tema
             </span>
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
+            <div className="mt-1.5 grid grid-cols-2 items-stretch gap-2">
               {(['light', 'dark'] as const).map((mode) => {
                 const active = theme === mode;
                 return (
@@ -251,13 +251,13 @@ export function SettingsModal({
                     key={mode}
                     type="button"
                     onClick={() => setTheme(mode)}
-                    className={`rounded-xl border px-3 py-2 text-sm font-semibold transition active:scale-[0.98] ${
+                    className={`rounded-xl border px-3 py-2 text-xs font-semibold transition active:scale-[0.98] ${
                       active
-                        ? 'border-[#F97316] bg-[#F97316] text-white'
-                        : 'border-[#F3E8DE] bg-[#FFFBF7] text-[#1C1917] hover:bg-[#FFF7ED] dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-300 dark:hover:bg-[#29231F]'
+                        ? 'border-[#C2410C] bg-[#C2410C] text-white dark:border-[#EA580C] dark:bg-[#EA580C]'
+                        : 'border-stone-200/70 bg-stone-50/80 text-[#1C1917] hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300 dark:hover:border-stone-700'
                     }`}
                   >
-                    {mode === 'light' ? 'Terang (Light)' : 'Gelap (Dark)'}
+                    {mode === 'light' ? 'Terang' : 'Gelap'}
                   </button>
                 );
               })}
@@ -266,29 +266,29 @@ export function SettingsModal({
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-bold text-white transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
           >
             Simpan Pengaturan
           </button>
         </form>
 
         {/* Kapasitas Penyimpanan Lokal */}
-        <div className="mt-5 rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] p-3 dark:border-[#332B26] dark:bg-[#161311]">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-[#78716C] dark:text-stone-300">
-              Kapasitas Penyimpanan Lokal
+        <div className="mt-5 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-stone-500 dark:text-stone-400">
+              Penyimpanan Lokal
             </span>
             <span
-              className={`tabular-nums font-bold ${
+              className={`tabular-nums font-semibold ${
                 storageUsage.isNearLimit
                   ? 'text-red-600 dark:text-red-400'
                   : 'text-[#1C1917] dark:text-stone-200'
               }`}
             >
-              {usedKb} KB / {limitKb} KB ({storageUsage.percent}%)
+              {usedKb} / {limitKb} KB ({storageUsage.percent}%)
             </span>
           </div>
-          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#F3E8DE] dark:bg-[#2C2520]">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-200/70 dark:bg-stone-800">
             <div
               className={`h-full rounded-full transition-[width] duration-500 ease-out ${
                 storageUsage.isNearLimit ? 'bg-red-500' : 'bg-[#F97316]'
@@ -297,26 +297,23 @@ export function SettingsModal({
             />
           </div>
           {storageUsage.isNearLimit && (
-            <p className="mt-1.5 text-[11px] font-semibold text-red-600 dark:text-red-400">
-              Penyimpanan hampir penuh — export backup JSON atau hapus beberapa foto target.
+            <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+              Hampir penuh — export JSON atau hapus beberapa foto target.
             </p>
           )}
         </div>
 
         {/* Backup JSON & Export CSV */}
-        <div className="mt-5 border-t border-[#F3E8DE] pt-4 dark:border-[#332B26]">
-          <h3 className="text-xs font-bold tracking-wide text-[#78716C] uppercase dark:text-stone-300">
-            Backup &amp; Export Data
+        <div className="mt-5 border-t border-stone-200/70 pt-4 dark:border-stone-800">
+          <h3 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+            Backup &amp; Export
           </h3>
-          <p className="mt-1 text-xs text-[#78716C] dark:text-stone-400">
-            Data tersimpan 100% lokal di browser. Simpan backup JSON secara berkala.
-          </p>
 
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-3 grid grid-cols-2 items-stretch gap-2">
             <button
               type="button"
               onClick={handleExportJson}
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100 active:scale-[0.98] dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+              className="rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-xs font-semibold text-emerald-700 transition hover:border-emerald-300 active:scale-[0.98] dark:border-stone-800 dark:bg-[#161311] dark:text-emerald-400"
             >
               Export JSON
             </button>
@@ -324,7 +321,7 @@ export function SettingsModal({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="rounded-xl border border-[#FFEDD5] bg-[#FFF7ED] px-3 py-2.5 text-xs font-bold text-[#C2410C] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-[#FB923C]"
+              className="rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-xs font-semibold text-[#C2410C] transition hover:border-[#F97316]/50 active:scale-[0.98] dark:border-stone-800 dark:bg-[#161311] dark:text-[#FB923C]"
             >
               Import JSON
             </button>
@@ -342,28 +339,28 @@ export function SettingsModal({
           {pendingRestore && (
             <div
               role="alert"
-              className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950/40"
+              className="mt-3 rounded-xl border border-amber-300/80 bg-amber-50/80 p-3 dark:border-amber-800 dark:bg-amber-950/40"
             >
-              <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+              <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
                 File valid: {pendingRestore.filename}
               </p>
-              <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
-                Isi backup: {pendingRestore.data.transactions.length} transaksi,{' '}
-                {pendingRestore.data.targets.length} target,{' '}
-                {pendingRestore.data.wallets.length} dompet. Melanjutkan akan menggantikan seluruh data saat ini.
+              <p className="tabular-nums mt-1 text-xs text-amber-800 dark:text-amber-300">
+                {pendingRestore.data.transactions.length} transaksi ·{' '}
+                {pendingRestore.data.targets.length} target ·{' '}
+                {pendingRestore.data.wallets.length} dompet. Timpa data saat ini?
               </p>
               <div className="mt-2.5 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleApplyPendingRestore}
-                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-amber-700 active:scale-[0.98]"
+                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700 active:scale-[0.98]"
                 >
-                  Ya, Timpa &amp; Pulihkan
+                  Ya, Pulihkan
                 </button>
                 <button
                   type="button"
                   onClick={() => setPendingRestore(null)}
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 active:scale-[0.98] dark:text-amber-200 dark:hover:bg-amber-900/40"
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-amber-900 transition hover:bg-amber-100 active:scale-[0.98] dark:text-amber-200 dark:hover:bg-amber-900/40"
                 >
                   Batal
                 </button>
@@ -374,24 +371,24 @@ export function SettingsModal({
           <button
             type="button"
             onClick={handleExportTransactionsCsv}
-            className="mt-2 w-full rounded-xl border border-[#F3E8DE] bg-[#FFF7ED] px-3 py-2 text-xs font-bold text-[#C2410C] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-[#FB923C]"
+            className="mt-2 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs font-semibold text-[#1C1917] transition hover:border-stone-300 active:scale-[0.98] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
           >
             Export CSV Transaksi ({data.transactions.length})
           </button>
 
-          <div className="mt-2 grid grid-cols-2 gap-2">
+          <div className="mt-2 grid grid-cols-2 items-stretch gap-2">
             <button
               type="button"
               onClick={handleExportDailyCsv}
-              className="rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-xs font-semibold text-[#1C1917] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-300 dark:hover:bg-[#29231F]"
+              className="rounded-xl border border-stone-200/70 bg-white px-3 py-2 text-xs font-medium text-stone-600 transition hover:border-stone-300 active:scale-[0.98] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300"
             >
-              CSV Jurnal Harian
+              CSV Jurnal
             </button>
 
             <button
               type="button"
               onClick={handleExportUnexpectedCsv}
-              className="rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] px-3 py-2 text-xs font-semibold text-[#1C1917] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:border-[#332B26] dark:bg-[#161311] dark:text-stone-300 dark:hover:bg-[#29231F]"
+              className="rounded-xl border border-stone-200/70 bg-white px-3 py-2 text-xs font-medium text-stone-600 transition hover:border-stone-300 active:scale-[0.98] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300"
             >
               CSV Mendadak
             </button>
@@ -400,7 +397,7 @@ export function SettingsModal({
           {backupStatus && (
             <p
               role="status"
-              className={`mt-3 rounded-xl px-3 py-2 text-xs font-semibold ${
+              className={`mt-3 rounded-xl px-3 py-2 text-xs font-medium ${
                 backupStatus.kind === 'success'
                   ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                   : 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'

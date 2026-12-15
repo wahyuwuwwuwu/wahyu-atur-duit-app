@@ -327,49 +327,42 @@ export default function App() {
     return diff;
   }
 
-  const activeTabLabel = TABS.find((t) => t.id === activeTab)?.label ?? 'Beranda';
-
   return (
     <div className="min-h-screen bg-[#F5EFE9] text-[#1C1917] dark:bg-[#0D0B0A] dark:text-stone-100">
       <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-[#FFFBF7] shadow-sm dark:bg-[#141210]">
-        {/* Header */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#F3E8DE] bg-white/95 px-4 py-3 backdrop-blur dark:border-[#2C2520] dark:bg-[#1F1B18]/95">
+        {/* Slim Classic Header */}
+        <header className="sticky top-0 z-30 flex h-13 items-center justify-between border-b border-stone-200/70 bg-white/95 px-4 backdrop-blur dark:border-stone-800 dark:bg-[#1F1B18]/95">
           <div className="flex items-center gap-2.5">
             <img
               src="/favicon.svg"
               alt=""
               aria-hidden="true"
-              className="h-9 w-9 shrink-0 rounded-xl shadow-xs"
+              className="h-7 w-7 shrink-0 rounded-lg shadow-xs"
             />
-            <div>
-              <h1 className="text-base font-extrabold tracking-tight text-[#1C1917] dark:text-stone-100">
-                Wahyu Finansial
-              </h1>
-              <p className="text-xs font-semibold text-[#C2410C] dark:text-[#FB923C]">
-                {activeTabLabel}
-              </p>
-            </div>
+            <span className="text-base font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+              Wahyu Finansial
+            </span>
           </div>
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
             aria-label="Pengaturan"
-            className="rounded-xl border border-[#F3E8DE] bg-[#FFF7ED] p-2 text-[#78716C] transition hover:bg-[#FFEDD5] hover:text-[#1C1917] active:scale-[0.98] dark:border-[#332B26] dark:bg-[#29231F] dark:text-stone-300 dark:hover:bg-[#352D27]"
+            className="rounded-lg border border-stone-200/70 bg-white p-1.5 text-stone-500 transition hover:border-stone-300 hover:text-[#1C1917] active:scale-[0.98] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-400 dark:hover:text-stone-100"
           >
-            <SettingsIcon />
+            <SettingsIcon className="h-4.5 w-4.5" />
           </button>
         </header>
 
         {storageWarning && (
           <div
             role="alert"
-            className="mx-4 mt-3 flex items-start justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            className="mx-4 mt-3 flex items-start justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
           >
             <span>{storageWarning}</span>
             <button
               type="button"
               onClick={() => setStorageWarning(null)}
-              className="shrink-0 font-bold underline active:scale-[0.98]"
+              className="shrink-0 font-semibold underline active:scale-[0.98]"
             >
               Tutup
             </button>
@@ -377,7 +370,7 @@ export default function App() {
         )}
 
         {/* Main Content with smooth tab enter transition */}
-        <main className="flex-1 px-4 pt-4 pb-24">
+        <main className="flex-1 px-4 pt-5 pb-24">
           <div key={activeTab} className="animate-tab-enter">
             {activeTab === 'beranda' && (
               <DashboardTab
@@ -436,12 +429,12 @@ export default function App() {
           </div>
         </main>
 
-        {/* Bottom Navigation Bar (5 Tabs, proportional on 360px+ mobile with safe-area) */}
+        {/* Bottom Navigation Bar (5 symmetrical single-line tabs on 360px+) */}
         <nav
           aria-label="Navigasi utama"
-          className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-[#F3E8DE] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-[#2C2520] dark:bg-[#1F1B18]/95"
+          className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-stone-200/70 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-stone-800 dark:bg-[#1F1B18]/95"
         >
-          <ul className="grid grid-cols-5">
+          <ul className="grid grid-cols-5 items-stretch">
             {TABS.map((tab) => {
               const active = activeTab === tab.id;
               return (
@@ -450,14 +443,20 @@ export default function App() {
                     type="button"
                     onClick={() => navigateTab(tab.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex w-full min-w-0 flex-col items-center gap-0.5 px-0.5 py-2 text-[10px] font-semibold transition active:scale-[0.98] ${
+                    className={`relative flex w-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2.5 text-[10px] leading-none transition active:scale-[0.98] ${
                       active
-                        ? 'text-[#C2410C] dark:text-[#FB923C]'
-                        : 'text-[#78716C] hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+                        ? 'font-semibold text-[#C2410C] dark:text-[#FB923C]'
+                        : 'font-medium text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
                     }`}
                   >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-0 left-1/2 h-0.5 w-7 -translate-x-1/2 rounded-full bg-[#F97316] dark:bg-[#FB923C]"
+                      />
+                    )}
                     <TabIcon id={tab.id} />
-                    <span className="max-w-full truncate">{tab.label}</span>
+                    <span className="max-w-full truncate whitespace-nowrap">{tab.label}</span>
                   </button>
                 </li>
               );
