@@ -9,6 +9,11 @@ on:
 jobs:
   build-android-apk:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_KEYSTORE_PATH: android/app/wahyu-release.keystore
+      RELEASE_KEY_ALIAS: wahyu-finansial
+      RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'wahyu-finansial-release' }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'wahyu-finansial-release' }}
 
     steps:
       - name: Checkout repository
@@ -47,21 +52,80 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
+      - name: Generate Android release keystore
+        run: |
+          rm -f "$RELEASE_KEYSTORE_PATH"
+          keytool -genkeypair -v \
+            -keystore "$RELEASE_KEYSTORE_PATH" \
+            -storetype PKCS12 \
+            -alias "$RELEASE_KEY_ALIAS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "$RELEASE_KEYSTORE_PASSWORD" \
+            -keypass "$RELEASE_KEY_PASSWORD" \
+            -dname "CN=Wahyu Finansial, OU=Mobile, O=Wahyu, L=Indonesia, ST=ID, C=ID"
+
+      - name: Configure minSdkVersion and Signed Release build
+        run: |
+          node << 'EOF'
+          const fs = require("fs");
+
+          // 1. Set minSdkVersion = 24 in android/variables.gradle (preserve compileSdkVersion)
+          const varsPath = "android/variables.gradle";
+          let vars = fs.readFileSync(varsPath, "utf8");
+          if (!/minSdkVersion\s*=\s*\d+/.test(vars)) {
+            throw new Error("minSdkVersion not found in android/variables.gradle");
+          }
+          vars = vars.replace(/minSdkVersion\s*=\s*\d+/, "minSdkVersion = 24");
+          fs.writeFileSync(varsPath, vars, "utf8");
+
+          // 2. Patch android/app/build.gradle for AGP 9 signed release (v1 + v2, minifyEnabled false, debuggable false)
+          const gradlePath = "android/app/build.gradle";
+          let gradle = fs.readFileSync(gradlePath, "utf8");
+          const buildTypesRe = /buildTypes\s*\{\s*release\s*\{[\s\S]*?\}\s*\}/;
+          if (!buildTypesRe.test(gradle)) {
+            throw new Error("buildTypes.release block not found in android/app/build.gradle");
+          }
+          const releaseBlock = [
+            'signingConfigs {',
+            '        release {',
+            '            storeFile file("wahyu-release.keystore")',
+            '            storePassword System.getenv("RELEASE_KEYSTORE_PASSWORD")',
+            '            keyAlias System.getenv("RELEASE_KEY_ALIAS")',
+            '            keyPassword System.getenv("RELEASE_KEY_PASSWORD")',
+            '            enableV1Signing = true',
+            '            enableV2Signing = true',
+            '        }',
+            '    }',
+            '    buildTypes {',
+            '        release {',
+            '            signingConfig signingConfigs.release',
+            '            minifyEnabled false',
+            '            debuggable false',
+            "            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+            '        }',
+            '    }',
+          ].join("\n");
+          gradle = gradle.replace(buildTypesRe, releaseBlock);
+          fs.writeFileSync(gradlePath, gradle, "utf8");
+          EOF
+
       - name: Accept Android SDK licenses
         run: |
           if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Wahyu-Finansial-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
