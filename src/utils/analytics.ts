@@ -41,6 +41,34 @@ export interface AnalyticsReport {
   transactionCount: number;
   buckets: AnalyticsBucket[];
   expenseBreakdown: CategoryBreakdownItem[];
+  incomeBreakdown: CategoryBreakdownItem[];
+}
+
+export const DONUT_PALETTE = [
+  '#F97316', // soft orange
+  '#D97706', // warm amber
+  '#C2573A', // terracotta
+  '#5F8D76', // sage
+  '#5B82A6', // muted blue
+  '#64748B', // slate
+  '#B86B77', // dusty clay rose
+  '#9A7B4F', // warm bronze
+] as const;
+
+export interface DonutSegment {
+  id: string;
+  name: string;
+  amount: number;
+  count: number;
+  percent: number;
+  fraction: number;
+  startFraction: number;
+  colorHex: string;
+}
+
+export interface DonutChartData {
+  total: number;
+  segments: DonutSegment[];
 }
 
 const WEEKDAY_SHORT = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'] as const;
@@ -228,6 +256,7 @@ export function buildAnalyticsReport(
   let totalExpense = 0;
   let transactionCount = 0;
   const expenseByCat = new Map<string, { amount: number; count: number }>();
+  const incomeByCat = new Map<string, { amount: number; count: number }>();
 
   for (const tx of transactions) {
     if (tx.date < dateFrom || tx.date > dateTo) continue;
@@ -257,6 +286,13 @@ export function buildAnalyticsReport(
         bucket.income += tx.amount;
         bucket.net = bucket.income - bucket.expense;
       }
+      const existing = incomeByCat.get(tx.categoryId);
+      if (existing) {
+        existing.amount += tx.amount;
+        existing.count += 1;
+      } else {
+        incomeByCat.set(tx.categoryId, { amount: tx.amount, count: 1 });
+      }
     } else if (tx.type === 'expense') {
       totalExpense += tx.amount;
       if (bucket) {
@@ -274,24 +310,31 @@ export function buildAnalyticsReport(
   }
 
   const catMap = new Map(categories.map((c) => [c.id, c]));
-  const expenseBreakdown: CategoryBreakdownItem[] = Array.from(expenseByCat.entries())
-    .map(([categoryId, stats]) => {
-      const cat = catMap.get(categoryId);
-      const percent =
-        totalExpense > 0
-          ? Math.round((stats.amount / totalExpense) * 1000) / 10
-          : 0;
-      return {
-        categoryId,
-        name: cat?.name ?? categoryId,
-        icon: cat?.icon ?? 'tag',
-        color: cat?.color ?? 'stone',
-        amount: stats.amount,
-        percent,
-        count: stats.count,
-      };
-    })
-    .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+
+  function toBreakdown(
+    source: Map<string, { amount: number; count: number }>,
+    total: number,
+  ): CategoryBreakdownItem[] {
+    return Array.from(source.entries())
+      .map(([categoryId, stats]) => {
+        const cat = catMap.get(categoryId);
+        const percent =
+          total > 0 ? Math.round((stats.amount / total) * 1000) / 10 : 0;
+        return {
+          categoryId,
+          name: cat?.name ?? categoryId,
+          icon: cat?.icon ?? 'tag',
+          color: cat?.color ?? 'stone',
+          amount: stats.amount,
+          percent,
+          count: stats.count,
+        };
+      })
+      .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+  }
+
+  const expenseBreakdown = toBreakdown(expenseByCat, totalExpense);
+  const incomeBreakdown = toBreakdown(incomeByCat, totalIncome);
 
   const net = totalIncome - totalExpense;
   const expenseRatio =
@@ -309,5 +352,52 @@ export function buildAnalyticsReport(
     transactionCount,
     buckets,
     expenseBreakdown,
+    incomeBreakdown,
   };
+}
+
+export function buildDonutChartData(
+  items: readonly CategoryBreakdownItem[],
+  palette: readonly string[] = DONUT_PALETTE,
+): DonutChartData {
+  const positive = items
+    .filter((item) => item.amount > 0)
+    .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+
+  const total = positive.reduce((sum, item) => sum + item.amount, 0);
+  if (total <= 0 || positive.length === 0) {
+    return { total: 0, segments: [] };
+  }
+
+  // Largest-remainder rounding to 0.1% (1000 tenths) so displayed percentages sum cleanly to 100%
+  const exactTenths = positive.map((item) => (item.amount / total) * 1000);
+  const floored = exactTenths.map((v) => Math.floor(v));
+  let remainder = 1000 - floored.reduce((sum, v) => sum + v, 0);
+
+  const orderByFrac = exactTenths
+    .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+    .sort((a, b) => b.frac - a.frac || a.idx - b.idx);
+
+  for (let i = 0; i < remainder && i < orderByFrac.length; i += 1) {
+    floored[orderByFrac[i].idx] += 1;
+  }
+
+  let cumulative = 0;
+  const segments: DonutSegment[] = positive.map((item, idx) => {
+    const fraction = item.amount / total;
+    const startFraction = cumulative;
+    cumulative += fraction;
+    return {
+      id: item.categoryId,
+      name: item.name,
+      amount: item.amount,
+      count: item.count,
+      percent: floored[idx] / 10,
+      fraction,
+      startFraction,
+      colorHex: palette[idx % palette.length],
+    };
+  });
+
+  return { total, segments };
 }

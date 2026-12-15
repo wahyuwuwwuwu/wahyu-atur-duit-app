@@ -3,8 +3,11 @@ import { DEFAULT_CATEGORIES } from '../data/seedCategories';
 import type { Transaction } from '../types';
 import {
   buildAnalyticsReport,
+  buildDonutChartData,
+  DONUT_PALETTE,
   formatCompactRupiah,
   shiftAnalyticsAnchor,
+  type CategoryBreakdownItem,
 } from './analytics';
 
 const SAMPLE_TXS: Transaction[] = [
@@ -211,5 +214,84 @@ describe('buildAnalyticsReport (Harian, Mingguan, Bulanan, Tahunan)', () => {
       categoryId: 'cat-bills',
       amount: 75000,
     });
+
+    // Income breakdown excludes transfers and sorts descending: Shopee (330k) > Tambahan (200k)
+    expect(yearReport.incomeBreakdown.map((c) => [c.categoryId, c.amount, c.count])).toEqual([
+      ['cat-shopee', 330000, 2],
+      ['cat-extra', 200000, 1],
+    ]);
+  });
+});
+
+describe('buildDonutChartData', () => {
+  const makeItem = (
+    categoryId: string,
+    name: string,
+    amount: number,
+  ): CategoryBreakdownItem => ({
+    categoryId,
+    name,
+    icon: 'tag',
+    color: 'orange',
+    amount,
+    percent: 0,
+    count: 1,
+  });
+
+  it('returns empty state (total 0, no segments) for empty or zero-amount input', () => {
+    expect(buildDonutChartData([])).toEqual({ total: 0, segments: [] });
+    expect(buildDonutChartData([makeItem('a', 'Kosong', 0)])).toEqual({
+      total: 0,
+      segments: [],
+    });
+  });
+
+  it('handles single category as exact 100% full ring with startFraction 0 and fraction 1', () => {
+    const res = buildDonutChartData([makeItem('cat-shopee', 'Narik Shopee', 150000)]);
+    expect(res.total).toBe(150000);
+    expect(res.segments).toHaveLength(1);
+    expect(res.segments[0]).toMatchObject({
+      id: 'cat-shopee',
+      name: 'Narik Shopee',
+      amount: 150000,
+      percent: 100,
+      fraction: 1,
+      startFraction: 0,
+      colorHex: DONUT_PALETTE[0],
+    });
+  });
+
+  it('rounds percentages with largest-remainder method so segments always sum cleanly to 100%', () => {
+    // 3 equal parts (33.333% each) -> 33.4 + 33.3 + 33.3 = 100.0
+    const equal3 = buildDonutChartData([
+      makeItem('a', 'A', 100000),
+      makeItem('b', 'B', 100000),
+      makeItem('c', 'C', 100000),
+    ]);
+    expect(equal3.total).toBe(300000);
+    const sumPercent = Math.round(
+      equal3.segments.reduce((s, seg) => s + seg.percent, 0) * 10,
+    ) / 10;
+    expect(sumPercent).toBe(100);
+    expect(equal3.segments.map((s) => s.percent)).toEqual([33.4, 33.3, 33.3]);
+    expect(equal3.segments[0].startFraction).toBe(0);
+    expect(equal3.segments[1].startFraction).toBeCloseTo(1 / 3, 6);
+    expect(equal3.segments[2].startFraction).toBeCloseTo(2 / 3, 6);
+
+    // 7 parts with irregular amounts also sum to exactly 100.0%
+    const irregular = buildDonutChartData([
+      makeItem('c1', 'Satu', 70000),
+      makeItem('c2', 'Dua', 33000),
+      makeItem('c3', 'Tiga', 19000),
+      makeItem('c4', 'Empat', 11000),
+      makeItem('c5', 'Lima', 7000),
+      makeItem('c6', 'Enam', 3000),
+      makeItem('c7', 'Tujuh', 1000),
+    ]);
+    const irregularSum =
+      Math.round(irregular.segments.reduce((s, seg) => s + seg.percent, 0) * 10) / 10;
+    expect(irregularSum).toBe(100);
+    expect(irregular.segments[0].id).toBe('c1');
+    expect(irregular.segments[6].id).toBe('c7');
   });
 });

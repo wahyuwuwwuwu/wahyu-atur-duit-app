@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import type { Category, Transaction } from '../types';
 import {
   buildAnalyticsReport,
+  buildDonutChartData,
   formatCompactRupiah,
   shiftAnalyticsAnchor,
   type AnalyticsPeriod,
 } from '../utils/analytics';
 import { formatRupiah } from '../utils/finance';
+import { DonutChart } from './DonutChart';
 import {
   CATEGORY_COLOR_STYLES,
   CategoryIcon,
@@ -37,10 +39,25 @@ export function AnalyticsTab({
   const [period, setPeriod] = useState<AnalyticsPeriod>('monthly');
   const [anchorDate, setAnchorDate] = useState(today);
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
+  const [donutMode, setDonutMode] = useState<'expense' | 'income'>('expense');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
 
   const report = useMemo(
     () => buildAnalyticsReport(transactions, categories, period, anchorDate),
     [transactions, categories, period, anchorDate],
+  );
+
+  const activeBreakdown =
+    donutMode === 'expense' ? report.expenseBreakdown : report.incomeBreakdown;
+
+  const donutData = useMemo(
+    () => buildDonutChartData(activeBreakdown),
+    [activeBreakdown],
+  );
+
+  const donutColorById = useMemo(
+    () => new Map(donutData.segments.map((s) => [s.id, s.colorHex])),
+    [donutData.segments],
   );
 
   const maxVal = useMemo(() => {
@@ -75,11 +92,18 @@ export function AnalyticsTab({
   function handleChangePeriod(next: AnalyticsPeriod) {
     setPeriod(next);
     setSelectedBucketKey(null);
+    setSelectedCategoryId(null);
   }
 
   function handleShift(delta: number) {
     setAnchorDate((prev) => shiftAnalyticsAnchor(period, prev, delta));
     setSelectedBucketKey(null);
+    setSelectedCategoryId(null);
+  }
+
+  function handleChangeDonutMode(next: 'expense' | 'income') {
+    setDonutMode(next);
+    setSelectedCategoryId(null);
   }
 
   // SVG chart layout constants
@@ -146,6 +170,7 @@ export function AnalyticsTab({
                   onClick={() => {
                     setAnchorDate(today);
                     setSelectedBucketKey(null);
+                    setSelectedCategoryId(null);
                   }}
                   className="font-bold text-[#C2410C] hover:underline dark:text-[#FB923C]"
                 >
@@ -392,35 +417,103 @@ export function AnalyticsTab({
         )}
       </section>
 
-      {/* Breakdown Pengeluaran per Kategori (diurutkan dari pos paling boros) */}
+      {/* Donut Chart + Breakdown Kategori (Pengeluaran | Pemasukan) */}
       <section
-        aria-label="Breakdown Pengeluaran per Kategori"
+        aria-label="Distribusi dan Breakdown Kategori"
         className="rounded-2xl border border-[#F3E8DE] bg-white p-4 shadow-xs dark:border-[#332B26] dark:bg-[#1F1B18]"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-[#1C1917] dark:text-stone-100">
-              Pos Pengeluaran Terbesar
+              {donutMode === 'expense'
+                ? 'Distribusi Pengeluaran'
+                : 'Distribusi Pemasukan'}
             </h2>
             <p className="text-[11px] text-[#78716C] dark:text-stone-400">
-              Diurutkan dari kategori paling boros
+              {donutMode === 'expense'
+                ? 'Diurutkan dari kategori paling boros'
+                : 'Sumber pemasukan terbesar pada periode ini'}
             </p>
           </div>
-          <span className="tabular-nums text-xs font-extrabold text-red-600 dark:text-red-400">
-            {formatRupiah(report.totalExpense)}
-          </span>
+
+          {/* Toggle Pengeluaran | Pemasukan */}
+          <div
+            role="tablist"
+            aria-label="Jenis distribusi kategori"
+            className="inline-flex rounded-xl border border-[#F3E8DE] bg-[#FFFBF7] p-0.5 dark:border-[#332B26] dark:bg-[#161311]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={donutMode === 'expense'}
+              onClick={() => handleChangeDonutMode('expense')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition active:scale-[0.98] ${
+                donutMode === 'expense'
+                  ? 'bg-[#C2410C] text-white dark:bg-[#EA580C]'
+                  : 'text-[#78716C] hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+              }`}
+            >
+              Pengeluaran
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={donutMode === 'income'}
+              onClick={() => handleChangeDonutMode('income')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition active:scale-[0.98] ${
+                donutMode === 'income'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-[#78716C] hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+              }`}
+            >
+              Pemasukan
+            </button>
+          </div>
         </div>
 
-        {report.expenseBreakdown.length === 0 ? (
-          <p className="mt-4 py-4 text-center text-xs text-[#78716C] dark:text-stone-500">
-            Belum ada pengeluaran pada periode ini.
-          </p>
-        ) : (
-          <div className="mt-3 space-y-3">
-            {report.expenseBreakdown.map((item) => {
+        {/* Pure SVG Donut Chart + 2-Col Symmetrical Legend */}
+        <div className="mt-4">
+          <DonutChart
+            data={donutData}
+            totalLabel={
+              donutMode === 'expense' ? 'Total Pengeluaran' : 'Total Pemasukan'
+            }
+            emptyText={
+              donutMode === 'expense'
+                ? 'Belum ada pengeluaran'
+                : 'Belum ada pemasukan'
+            }
+            selectedId={selectedCategoryId}
+            onSelect={setSelectedCategoryId}
+          />
+        </div>
+
+        {/* Detailed Category Progress Bars */}
+        {activeBreakdown.length > 0 && (
+          <div className="mt-4 space-y-2.5 border-t border-[#F3E8DE] pt-4 dark:border-[#332B26]">
+            {activeBreakdown.map((item) => {
               const style = CATEGORY_COLOR_STYLES[item.color];
+              const segHex = donutColorById.get(item.categoryId);
+              const isSelected = selectedCategoryId === item.categoryId;
+              const segPercent =
+                donutData.segments.find((s) => s.id === item.categoryId)?.percent ??
+                item.percent;
+
               return (
-                <div key={item.categoryId}>
+                <button
+                  key={item.categoryId}
+                  type="button"
+                  onClick={() =>
+                    setSelectedCategoryId((prev) =>
+                      prev === item.categoryId ? null : item.categoryId,
+                    )
+                  }
+                  className={`block w-full rounded-xl p-2 text-left transition active:scale-[0.99] ${
+                    isSelected
+                      ? 'bg-[#FFF7ED] ring-1 ring-[#F97316] dark:bg-orange-950/35 dark:ring-[#FB923C]'
+                      : 'hover:bg-[#FFFBF7] dark:hover:bg-[#161311]'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span
@@ -443,18 +536,21 @@ export function AnalyticsTab({
                         {formatRupiah(item.amount)}
                       </p>
                       <p className="tabular-nums text-[10px] font-bold text-[#C2410C] dark:text-[#FB923C]">
-                        {item.percent}%
+                        {segPercent}%
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#F3E8DE] dark:bg-[#2C2520]">
                     <div
-                      className={`h-full rounded-full transition-[width] duration-500 ease-out ${style.swatch}`}
-                      style={{ width: `${Math.min(100, item.percent)}%` }}
+                      className="h-full rounded-full transition-[width] duration-500 ease-out"
+                      style={{
+                        width: `${Math.min(100, segPercent)}%`,
+                        backgroundColor: segHex ?? '#F97316',
+                      }}
                     />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
