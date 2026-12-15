@@ -307,28 +307,28 @@ export function DashboardTab({
           </span>
         </div>
         <div className="mt-3 grid grid-cols-3 items-stretch gap-2 text-center">
-          <div className="rounded-xl bg-stone-50/80 px-2 py-2.5 dark:bg-[#161311]">
+          <div className="min-w-0 rounded-xl bg-stone-50/80 px-2 py-2.5 dark:bg-[#161311]">
             <span className="block text-xs text-stone-500 dark:text-stone-400">
               Masuk
             </span>
-            <span className="tabular-nums mt-0.5 block text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            <span className="tabular-nums mt-0.5 block truncate text-xs font-semibold text-emerald-600 dark:text-emerald-400">
               {formatRupiah(todayStats.income)}
             </span>
           </div>
-          <div className="rounded-xl bg-stone-50/80 px-2 py-2.5 dark:bg-[#161311]">
+          <div className="min-w-0 rounded-xl bg-stone-50/80 px-2 py-2.5 dark:bg-[#161311]">
             <span className="block text-xs text-stone-500 dark:text-stone-400">
               Keluar
             </span>
-            <span className="tabular-nums mt-0.5 block text-xs font-semibold text-red-600 dark:text-red-400">
+            <span className="tabular-nums mt-0.5 block truncate text-xs font-semibold text-red-600 dark:text-red-400">
               {formatRupiah(todayStats.expense)}
             </span>
           </div>
-          <div className="rounded-xl bg-stone-50/80 px-2 py-2.5 dark:bg-[#161311]">
+          <div className="min-w-0 rounded-xl bg-stone-50/80 px-2 py-2.5 dark:bg-[#161311]">
             <span className="block text-xs text-stone-500 dark:text-stone-400">
               Bersih
             </span>
             <span
-              className={`tabular-nums mt-0.5 block text-xs font-semibold ${
+              className={`tabular-nums mt-0.5 block truncate text-xs font-semibold ${
                 todayStats.net >= 0
                   ? 'text-[#1C1917] dark:text-stone-100'
                   : 'text-red-600 dark:text-red-400'

@@ -159,9 +159,42 @@ describe('wallet CRUD utilities', () => {
     if (movedToCash.ok) {
       expect(movedToCash.data.movedCount).toBe(2);
       expect(movedToCash.data.droppedSelfTransfers).toBe(0);
+      expect(movedToCash.data.transferredBalance).toBe(0);
       expect(movedToCash.data.transactions.find((t) => t.id === 'tx-2')).toMatchObject({
         walletId: 'jago',
         toWalletId: 'cash',
+      });
+    }
+  });
+
+  it('preserves total net worth when transferBalance is enabled on wallet deletion', () => {
+    const totalBefore = BASE_WALLETS.reduce((sum, w) => sum + w.balance, 0);
+
+    // Requires a valid destination wallet when transferring non-zero balance
+    const missingDest = deleteWallet(
+      { wallets: BASE_WALLETS, transactions: [] },
+      'dana',
+      { transferBalance: true },
+    );
+    expect(missingDest.ok).toBe(false);
+
+    const merged = deleteWallet(
+      { wallets: BASE_WALLETS, transactions: SAMPLE_TXS },
+      'dana',
+      {
+        reassignToWalletId: 'jago',
+        transferBalance: true,
+        updatedAt: '2026-12-15T10:00:00+07:00',
+      },
+    );
+    expect(merged.ok).toBe(true);
+    if (merged.ok) {
+      const totalAfter = merged.data.wallets.reduce((sum, w) => sum + w.balance, 0);
+      expect(merged.data.transferredBalance).toBe(25000);
+      expect(totalAfter).toBe(totalBefore);
+      expect(merged.data.wallets.find((w) => w.id === 'jago')).toMatchObject({
+        balance: 525000,
+        updatedAt: '2026-12-15T10:00:00+07:00',
       });
     }
   });

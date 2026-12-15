@@ -221,9 +221,9 @@ export function TransactionsTab({
     setFormError('');
     if (nextType === 'transfer') {
       const nextDest =
-        toWalletId && toWalletId !== walletId
-          ? toWalletId
-          : findOtherWallet(wallets, walletId);
+        effectiveToWalletId && effectiveToWalletId !== effectiveWalletId
+          ? effectiveToWalletId
+          : findOtherWallet(wallets, effectiveWalletId);
       setToWalletId(nextDest);
       setDayStatus('');
     } else {
@@ -401,7 +401,7 @@ export function TransactionsTab({
                 onClick={() => applyPreset(preset)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
                   active
-                    ? 'border-[#C2410C] bg-[#C2410C] text-white shadow-xs dark:border-[#EA580C] dark:bg-[#EA580C]'
+                    ? 'border-[#C2410C] bg-[#C2410C] text-white shadow-xs'
                     : 'border-stone-200/70 bg-white text-[#1C1917] hover:border-stone-300 dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200 dark:hover:border-stone-700'
                 }`}
               >
@@ -437,9 +437,9 @@ export function TransactionsTab({
         {/* Toggle Masuk / Keluar / Transfer */}
         <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-stone-200/70 bg-stone-50/80 p-1 dark:border-stone-800 dark:bg-[#161311]">
           {([
-            { id: 'income', label: 'Masuk', activeClass: 'bg-emerald-600 text-white' },
+            { id: 'income', label: 'Masuk', activeClass: 'bg-emerald-700 text-white' },
             { id: 'expense', label: 'Keluar', activeClass: 'bg-red-600 text-white' },
-            { id: 'transfer', label: 'Transfer', activeClass: 'bg-[#C2410C] text-white dark:bg-[#EA580C]' },
+            { id: 'transfer', label: 'Transfer', activeClass: 'bg-[#C2410C] text-white' },
           ] as const).map((tab) => (
             <button
               key={tab.id}
@@ -688,7 +688,7 @@ export function TransactionsTab({
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
           >
             {editingTx ? 'Perbarui Transaksi' : 'Simpan Transaksi'}
           </button>
@@ -735,7 +735,7 @@ export function TransactionsTab({
               onClick={() => setFilter((prev) => ({ ...prev, type: pill.id }))}
               className={`rounded-lg py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
                 filter.type === pill.id
-                  ? 'bg-[#C2410C] text-white dark:bg-[#EA580C]'
+                  ? 'bg-[#C2410C] text-white'
                   : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
               }`}
             >
@@ -759,7 +759,7 @@ export function TransactionsTab({
             aria-label="Filter bulan"
             value={filter.month}
             onChange={(e) => setFilter((prev) => ({ ...prev, month: e.target.value }))}
-            className="rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
+            className="w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
           >
             <option value="ALL">Semua Bulan</option>
             {availableMonths.map((month) => (
@@ -773,7 +773,7 @@ export function TransactionsTab({
             aria-label="Filter kategori"
             value={filter.categoryId}
             onChange={(e) => setFilter((prev) => ({ ...prev, categoryId: e.target.value }))}
-            className="rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
+            className="w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
           >
             <option value="ALL">Semua Kategori</option>
             {categories.map((cat) => (
@@ -787,7 +787,7 @@ export function TransactionsTab({
             aria-label="Filter dompet"
             value={filter.walletId}
             onChange={(e) => setFilter((prev) => ({ ...prev, walletId: e.target.value }))}
-            className="rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
+            className="w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
           >
             <option value="ALL">Semua Dompet</option>
             {wallets.map((w) => (
@@ -816,14 +816,14 @@ export function TransactionsTab({
                 aria-label="Dari tanggal"
                 value={filter.dateFrom}
                 onChange={(e) => setFilter((prev) => ({ ...prev, dateFrom: e.target.value }))}
-                className="tabular-nums rounded-xl border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
+                className="tabular-nums w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
               />
               <input
                 type="date"
                 aria-label="Sampai tanggal"
                 value={filter.dateTo}
                 onChange={(e) => setFilter((prev) => ({ ...prev, dateTo: e.target.value }))}
-                className="tabular-nums rounded-xl border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
+                className="tabular-nums w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
               />
             </div>
           )}
@@ -832,22 +832,22 @@ export function TransactionsTab({
         {/* Filtered Totals Strip */}
         {filteredTotals.count > 0 && (
           <div className="grid grid-cols-3 gap-2 rounded-2xl border border-stone-200/70 bg-white p-3 text-center shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
-            <div>
+            <div className="min-w-0">
               <span className="block text-xs text-stone-500 dark:text-stone-400">Masuk</span>
-              <span className="tabular-nums text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="tabular-nums block truncate text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                 {formatRupiah(filteredTotals.totalIncome)}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="block text-xs text-stone-500 dark:text-stone-400">Keluar</span>
-              <span className="tabular-nums text-xs font-semibold text-red-600 dark:text-red-400">
+              <span className="tabular-nums block truncate text-xs font-semibold text-red-600 dark:text-red-400">
                 {formatRupiah(filteredTotals.totalExpense)}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="block text-xs text-stone-500 dark:text-stone-400">Netto</span>
               <span
-                className={`tabular-nums text-xs font-semibold ${
+                className={`tabular-nums block truncate text-xs font-semibold ${
                   filteredTotals.net >= 0
                     ? 'text-[#1C1917] dark:text-stone-100'
                     : 'text-red-600 dark:text-red-400'

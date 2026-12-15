@@ -253,7 +253,7 @@ export function SettingsModal({
                     onClick={() => setTheme(mode)}
                     className={`rounded-xl border px-3 py-2 text-xs font-semibold transition active:scale-[0.98] ${
                       active
-                        ? 'border-[#C2410C] bg-[#C2410C] text-white dark:border-[#EA580C] dark:bg-[#EA580C]'
+                        ? 'border-[#C2410C] bg-[#C2410C] text-white'
                         : 'border-stone-200/70 bg-stone-50/80 text-[#1C1917] hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300 dark:hover:border-stone-700'
                     }`}
                   >
@@ -266,7 +266,7 @@ export function SettingsModal({
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
           >
             Simpan Pengaturan
           </button>
@@ -353,7 +353,7 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={handleApplyPendingRestore}
-                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700 active:scale-[0.98]"
+                  className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-800 active:scale-[0.98]"
                 >
                   Ya, Pulihkan
                 </button>

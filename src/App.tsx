@@ -295,11 +295,13 @@ export default function App() {
   function handleDeleteWallet(
     walletId: string,
     reassignToWalletId?: string,
+    transferBalance?: boolean,
   ): ValidationResult<DeleteWalletResult> {
+    const updatedAt = formatLocalIsoTimestamp();
     const res = deleteWallet(
       { wallets: dataRef.current.wallets, transactions: dataRef.current.transactions },
       walletId,
-      { reassignToWalletId },
+      { reassignToWalletId, transferBalance, updatedAt },
     );
     if (!res.ok) return res;
     const committed = commitData({

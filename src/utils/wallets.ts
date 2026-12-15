@@ -26,6 +26,8 @@ export interface UpdateWalletPatch {
 
 export interface DeleteWalletOptions {
   reassignToWalletId?: string;
+  transferBalance?: boolean;
+  updatedAt?: string;
 }
 
 export interface DeleteWalletResult {
@@ -33,6 +35,7 @@ export interface DeleteWalletResult {
   transactions: Transaction[];
   movedCount: number;
   droppedSelfTransfers: number;
+  transferredBalance: number;
 }
 
 function fail(error: string): ValidationResult<never> {
@@ -189,6 +192,7 @@ export function deleteWallet(
 
   const usedCount = countWalletTransactions(state.transactions, walletId);
   const reassignTo = options.reassignToWalletId?.trim();
+  const shouldTransferBalance = Boolean(options.transferBalance) && target.balance > 0;
 
   if (usedCount > 0 && !reassignTo) {
     return fail(
@@ -196,7 +200,11 @@ export function deleteWallet(
     );
   }
 
-  if (usedCount > 0 && reassignTo) {
+  if (shouldTransferBalance && !reassignTo) {
+    return fail('Pilih dompet tujuan untuk memindahkan sisa saldo.');
+  }
+
+  if ((usedCount > 0 || shouldTransferBalance) && reassignTo) {
     if (reassignTo === walletId || !state.wallets.some((w) => w.id === reassignTo)) {
       return fail('Dompet pengganti tidak valid.');
     }
@@ -240,13 +248,27 @@ export function deleteWallet(
     nextTransactions.push(updatedTx);
   }
 
+  const transferredBalance = shouldTransferBalance ? target.balance : 0;
+  const nextWallets = state.wallets
+    .filter((w) => w.id !== walletId)
+    .map((w) =>
+      shouldTransferBalance && w.id === reassignTo
+        ? {
+            ...w,
+            balance: w.balance + transferredBalance,
+            updatedAt: options.updatedAt ?? w.updatedAt,
+          }
+        : { ...w },
+    );
+
   return {
     ok: true,
     data: {
-      wallets: state.wallets.filter((w) => w.id !== walletId).map((w) => ({ ...w })),
+      wallets: nextWallets,
       transactions: nextTransactions,
       movedCount,
       droppedSelfTransfers,
+      transferredBalance,
     },
   };
 }

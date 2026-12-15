@@ -360,19 +360,20 @@ export function buildDonutChartData(
   items: readonly CategoryBreakdownItem[],
   palette: readonly string[] = DONUT_PALETTE,
 ): DonutChartData {
+  const safePalette = palette.length > 0 ? palette : DONUT_PALETTE;
   const positive = items
-    .filter((item) => item.amount > 0)
+    .filter((item) => Number.isFinite(item.amount) && item.amount > 0)
     .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
 
   const total = positive.reduce((sum, item) => sum + item.amount, 0);
-  if (total <= 0 || positive.length === 0) {
+  if (!Number.isFinite(total) || total <= 0 || positive.length === 0) {
     return { total: 0, segments: [] };
   }
 
   // Largest-remainder rounding to 0.1% (1000 tenths) so displayed percentages sum cleanly to 100%
   const exactTenths = positive.map((item) => (item.amount / total) * 1000);
   const floored = exactTenths.map((v) => Math.floor(v));
-  let remainder = 1000 - floored.reduce((sum, v) => sum + v, 0);
+  const remainder = 1000 - floored.reduce((sum, v) => sum + v, 0);
 
   const orderByFrac = exactTenths
     .map((v, idx) => ({ idx, frac: v - floored[idx] }))
@@ -395,7 +396,7 @@ export function buildDonutChartData(
       percent: floored[idx] / 10,
       fraction,
       startFraction,
-      colorHex: palette[idx % palette.length],
+      colorHex: safePalette[idx % safePalette.length],
     };
   });
 

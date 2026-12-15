@@ -134,7 +134,7 @@ export function WalletModal({
                     }}
                     className={`rounded-full border px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] ${
                       active
-                        ? 'border-[#C2410C] bg-[#C2410C] text-white dark:border-[#EA580C] dark:bg-[#EA580C]'
+                        ? 'border-[#C2410C] bg-[#C2410C] text-white'
                         : 'border-stone-200/70 bg-stone-50/80 text-stone-600 hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300'
                     }`}
                   >
@@ -195,7 +195,7 @@ export function WalletModal({
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+              className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98]"
             >
               {editingWallet ? 'Simpan' : 'Tambah Dompet'}
             </button>

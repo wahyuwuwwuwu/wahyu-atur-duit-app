@@ -24,6 +24,7 @@ interface WalletTabProps {
   onDeleteWallet: (
     walletId: string,
     reassignToWalletId?: string,
+    transferBalance?: boolean,
   ) => ValidationResult<DeleteWalletResult>;
   onAdjustWallet: (walletId: string, actualBalance: number, note?: string) => number;
 }
@@ -90,6 +91,7 @@ export function WalletTab({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [reassignWalletId, setReassignWalletId] = useState('');
+  const [transferBalanceOnDelete, setTransferBalanceOnDelete] = useState(true);
 
   const [feedback, setFeedback] = useState<{
     kind: 'success' | 'error';
@@ -133,6 +135,7 @@ export function WalletTab({
     setAdjustingWalletId(null);
     const other = wallets.find((w) => w.id !== wallet.id)?.id ?? '';
     setReassignWalletId(other);
+    setTransferBalanceOnDelete(wallet.balance > 0);
     setFeedback(null);
   }
 
@@ -153,9 +156,12 @@ export function WalletTab({
   }
 
   function handleConfirmDelete(wallet: Wallet, usedCount: number) {
+    const moveBalance = wallet.balance > 0 && transferBalanceOnDelete;
+    const needsTarget = usedCount > 0 || moveBalance;
     const res = onDeleteWallet(
       wallet.id,
-      usedCount > 0 ? reassignWalletId : undefined,
+      needsTarget ? reassignWalletId : undefined,
+      moveBalance,
     );
     if (!res.ok) {
       setFeedback({ kind: 'error', message: res.error });
@@ -163,10 +169,14 @@ export function WalletTab({
     }
 
     setConfirmDeleteId(null);
-    const extra =
-      res.data.movedCount > 0
-        ? ` (${res.data.movedCount} transaksi dipindahkan)`
-        : '';
+    const notes: string[] = [];
+    if (res.data.movedCount > 0) {
+      notes.push(`${res.data.movedCount} transaksi dipindahkan`);
+    }
+    if (res.data.transferredBalance > 0) {
+      notes.push(`saldo ${formatRupiah(res.data.transferredBalance)} dipindahkan`);
+    }
+    const extra = notes.length > 0 ? ` (${notes.join(', ')})` : '';
     setFeedback({
       kind: 'success',
       message: `Dompet "${wallet.name}" dihapus${extra}.`,
@@ -186,7 +196,7 @@ export function WalletTab({
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#C2410C] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#C2410C] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
         >
           <PlusIcon className="h-3.5 w-3.5" />
           Dompet
@@ -253,21 +263,21 @@ export function WalletTab({
         </p>
 
         <div className="mt-3 grid grid-cols-3 gap-2 border-t border-stone-200/70 pt-3 text-xs dark:border-stone-800">
-          <div>
+          <div className="min-w-0">
             <span className="block text-stone-500 dark:text-stone-400">Uang Riil</span>
-            <span className="tabular-nums mt-0.5 block font-semibold text-[#1C1917] dark:text-stone-100">
+            <span className="tabular-nums mt-0.5 block truncate font-semibold text-[#1C1917] dark:text-stone-100">
               {formatRupiah(reconciliation.totalRealMoney)}
             </span>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="block text-stone-500 dark:text-stone-400">Tersedia</span>
-            <span className="tabular-nums mt-0.5 block font-semibold text-[#1C1917] dark:text-stone-100">
+            <span className="tabular-nums mt-0.5 block truncate font-semibold text-[#1C1917] dark:text-stone-100">
               {formatRupiah(reconciliation.availableBalance)}
             </span>
           </div>
-          <div className="text-right">
+          <div className="min-w-0 text-right">
             <span className="block text-stone-500 dark:text-stone-400">Selisih</span>
-            <span className={`tabular-nums mt-0.5 block font-semibold ${recStyle.diffClass}`}>
+            <span className={`tabular-nums mt-0.5 block truncate font-semibold ${recStyle.diffClass}`}>
               {reconciliation.diff > 0 ? '+' : ''}
               {formatRupiah(reconciliation.diff)}
             </span>
@@ -455,36 +465,53 @@ export function WalletTab({
                         </div>
                       </div>
 
-                      {/* Inline 1-Click Delete Confirmation (+ Reassign if used in transactions) */}
+                      {/* Inline 1-Click Delete Confirmation (+ Reassign transactions / transfer balance) */}
                       {isDeleting && (
                         <div
                           role="alert"
                           className="animate-tab-enter mt-3 space-y-2 rounded-xl border border-red-200/80 bg-red-50/70 p-3 dark:border-red-900/60 dark:bg-red-950/30"
                         >
                           {usedCount > 0 ? (
-                            <>
-                              <p className="text-xs font-semibold text-red-800 dark:text-red-300">
-                                Dipakai di {usedCount} transaksi. Pindahkan ke:
-                              </p>
-                              <select
-                                aria-label={`Pindahkan transaksi ${wallet.name} ke dompet lain`}
-                                value={reassignWalletId}
-                                onChange={(e) => setReassignWalletId(e.target.value)}
-                                className="w-full rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-red-500 focus:outline-none dark:border-red-900/60 dark:bg-[#1F1B18] dark:text-stone-100"
-                              >
-                                {wallets
-                                  .filter((w) => w.id !== wallet.id)
-                                  .map((w) => (
-                                    <option key={w.id} value={w.id}>
-                                      {w.name} ({w.group})
-                                    </option>
-                                  ))}
-                              </select>
-                            </>
+                            <p className="text-xs font-semibold text-red-800 dark:text-red-300">
+                              Dipakai di {usedCount} transaksi. Pindahkan ke:
+                            </p>
                           ) : (
                             <p className="text-xs font-medium text-red-800 dark:text-red-300">
                               Hapus dompet &ldquo;{wallet.name}&rdquo;?
                             </p>
+                          )}
+
+                          {wallet.balance > 0 && (
+                            <label className="flex items-start gap-2 text-xs text-red-800 dark:text-red-200">
+                              <input
+                                type="checkbox"
+                                checked={transferBalanceOnDelete}
+                                onChange={(e) => setTransferBalanceOnDelete(e.target.checked)}
+                                className="mt-0.5 accent-[#C2410C]"
+                              />
+                              <span>
+                                Pindahkan sisa saldo{' '}
+                                <strong className="tabular-nums">{formatRupiah(wallet.balance)}</strong>{' '}
+                                agar Total Net Worth tetap utuh
+                              </span>
+                            </label>
+                          )}
+
+                          {(usedCount > 0 || (wallet.balance > 0 && transferBalanceOnDelete)) && (
+                            <select
+                              aria-label={`Dompet tujuan pengganti untuk ${wallet.name}`}
+                              value={reassignWalletId}
+                              onChange={(e) => setReassignWalletId(e.target.value)}
+                              className="w-full rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-red-500 focus:outline-none dark:border-red-900/60 dark:bg-[#1F1B18] dark:text-stone-100"
+                            >
+                              {wallets
+                                .filter((w) => w.id !== wallet.id)
+                                .map((w) => (
+                                  <option key={w.id} value={w.id}>
+                                    {w.name} ({w.group})
+                                  </option>
+                                ))}
+                            </select>
                           )}
 
                           <div className="flex items-center gap-2">
@@ -493,7 +520,9 @@ export function WalletTab({
                               onClick={() => handleConfirmDelete(wallet, usedCount)}
                               className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 active:scale-[0.98]"
                             >
-                              {usedCount > 0 ? 'Pindahkan & Hapus' : 'Hapus'}
+                              {usedCount > 0 || (wallet.balance > 0 && transferBalanceOnDelete)
+                                ? 'Pindahkan & Hapus'
+                                : 'Hapus'}
                             </button>
                             <button
                               type="button"
@@ -560,7 +589,7 @@ export function WalletTab({
                             </span>
                             <button
                               type="submit"
-                              className="rounded-lg bg-[#C2410C] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C]"
+                              className="rounded-lg bg-[#C2410C] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98]"
                             >
                               Terapkan
                             </button>

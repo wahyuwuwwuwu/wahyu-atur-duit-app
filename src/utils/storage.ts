@@ -174,7 +174,8 @@ function validateWallets(raw: unknown): ValidationResult<Wallet[]> {
     const item = raw[i];
     if (!isRecord(item)) return fail(`wallets[${i}] harus berupa objek.`);
     if (!isNonEmptyString(item.id)) return fail(`wallets[${i}].id tidak boleh kosong.`);
-    if (walletIds.has(item.id)) return fail(`wallets[${i}].id duplikat: "${item.id}".`);
+    const cleanId = item.id.trim();
+    if (walletIds.has(cleanId)) return fail(`wallets[${i}].id duplikat: "${cleanId}".`);
     if (!isNonEmptyString(item.name)) return fail(`wallets[${i}].name tidak boleh kosong.`);
     const normName = item.name.trim().toLowerCase();
     if (walletNames.has(normName)) {
@@ -186,10 +187,10 @@ function validateWallets(raw: unknown): ValidationResult<Wallet[]> {
     }
     if (typeof item.note !== 'string') return fail(`wallets[${i}].note harus string.`);
     if (typeof item.updatedAt !== 'string') return fail(`wallets[${i}].updatedAt harus string.`);
-    walletIds.add(item.id);
+    walletIds.add(cleanId);
     walletNames.add(normName);
     wallets.push({
-      id: item.id,
+      id: cleanId,
       name: item.name.trim(),
       group: item.group.trim(),
       balance: item.balance,
@@ -701,6 +702,18 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
 
   const txRes = validateTransactions(raw.transactions);
   if (!txRes.ok) return txRes;
+
+  // Guard referential integrity: every transaction walletId/toWalletId must reference an existing wallet
+  const validWalletIds = new Set(walletsRes.data.map((w) => w.id));
+  for (let i = 0; i < txRes.data.length; i += 1) {
+    const tx = txRes.data[i];
+    if (!validWalletIds.has(tx.walletId)) {
+      return fail(`transactions[${i}].walletId tidak ditemukan di daftar dompet: "${tx.walletId}".`);
+    }
+    if (tx.toWalletId && !validWalletIds.has(tx.toWalletId)) {
+      return fail(`transactions[${i}].toWalletId tidak ditemukan di daftar dompet: "${tx.toWalletId}".`);
+    }
+  }
 
   const logsRes =
     raw.dailyLogs === undefined

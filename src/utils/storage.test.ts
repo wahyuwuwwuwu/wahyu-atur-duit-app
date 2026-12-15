@@ -396,6 +396,27 @@ describe('validateAppData v2 & JSON import/export', () => {
     const dupLogDate = structuredClone(LEGACY_V1_PAYLOAD);
     dupLogDate.dailyLogs.push({ ...dupLogDate.dailyLogs[0], id: 'log-other-id' });
     expect(validateAppData(dupLogDate).ok).toBe(false);
+
+    // Reject orphan walletId / toWalletId on v2 JSON import
+    const orphanWalletTx = structuredClone(SCHEMA_V2_PAYLOAD);
+    orphanWalletTx.transactions[0].walletId = 'deleted-wallet';
+    expect(validateAppData(orphanWalletTx).ok).toBe(false);
+
+    const orphanToWalletTx = structuredClone(SCHEMA_V2_PAYLOAD);
+    orphanToWalletTx.transactions[2].toWalletId = 'ghost-wallet';
+    expect(validateAppData(orphanToWalletTx).ok).toBe(false);
+
+    // Reject whitespace-padded duplicate wallet ID
+    const paddedDupId = structuredClone(SCHEMA_V2_PAYLOAD);
+    paddedDupId.wallets.push({
+      id: ' cash ',
+      name: 'Cash Cadangan',
+      group: 'Tunai',
+      balance: 0,
+      note: '',
+      updatedAt: '',
+    });
+    expect(validateAppData(paddedDupId).ok).toBe(false);
   });
 
   it('exports and imports v2 JSON cleanly while preserving existing storage on failed import', () => {

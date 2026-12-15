@@ -93,7 +93,7 @@ export function DonutChart({
                         toggleSegment(seg.id);
                       }
                     }}
-                    className="cursor-pointer transition-[stroke-dasharray,stroke-dashoffset,stroke-width,opacity] duration-500 ease-out focus:outline-none"
+                    className="cursor-pointer transition-[stroke-dasharray,stroke-dashoffset,stroke-width,opacity] duration-500 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C2410C] dark:focus-visible:outline-[#FB923C]"
                   />
                 );
               })}
@@ -148,42 +148,41 @@ export function DonutChart({
 
       {/* Symmetrical 2-Column Legend (360px friendly) */}
       {!isEmpty && (
-        <div
-          role="list"
+        <ul
           aria-label={`Legend ${totalLabel}`}
           className="grid grid-cols-2 items-stretch gap-2"
         >
           {data.segments.map((seg) => {
             const isSelected = selectedSegment?.id === seg.id;
             return (
-              <button
-                key={seg.id}
-                type="button"
-                role="listitem"
-                aria-pressed={isSelected}
-                onClick={() => toggleSegment(seg.id)}
-                className={`flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left transition active:scale-[0.98] ${
-                  isSelected
-                    ? 'border-[#F97316] bg-[#FFF7ED] dark:border-[#FB923C] dark:bg-orange-950/35'
-                    : 'border-stone-200/70 bg-stone-50/70 hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:hover:border-stone-700'
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: seg.colorHex }}
-                  />
-                  <span className="truncate text-xs font-medium text-[#1C1917] dark:text-stone-200">
-                    {seg.name}
+              <li key={seg.id} className="min-w-0">
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => toggleSegment(seg.id)}
+                  className={`flex h-full w-full min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left transition active:scale-[0.98] ${
+                    isSelected
+                      ? 'border-[#F97316] bg-[#FFF7ED] dark:border-[#FB923C] dark:bg-orange-950/35'
+                      : 'border-stone-200/70 bg-stone-50/70 hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:hover:border-stone-700'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: seg.colorHex }}
+                    />
+                    <span className="truncate text-xs font-medium text-[#1C1917] dark:text-stone-200">
+                      {seg.name}
+                    </span>
+                  </div>
+                  <span className="tabular-nums shrink-0 text-xs font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                    {seg.percent}%
                   </span>
-                </div>
-                <span className="tabular-nums shrink-0 text-xs font-semibold text-[#C2410C] dark:text-[#FB923C]">
-                  {seg.percent}%
-                </span>
-              </button>
+                </button>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </div>
   );

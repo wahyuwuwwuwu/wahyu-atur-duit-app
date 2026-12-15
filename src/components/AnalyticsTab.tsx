@@ -143,7 +143,7 @@ export function AnalyticsTab({
                 onClick={() => handleChangePeriod(tab.id)}
                 className={`rounded-lg py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
                   active
-                    ? 'bg-[#C2410C] text-white shadow-xs dark:bg-[#EA580C]'
+                    ? 'bg-[#C2410C] text-white shadow-xs'
                     : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
                 }`}
               >
@@ -333,7 +333,7 @@ export function AnalyticsTab({
                         setSelectedBucketKey(bucket.key);
                       }
                     }}
-                    className="cursor-pointer focus:outline-none"
+                    className="cursor-pointer focus-visible:outline-2 focus-visible:outline-[#C2410C] dark:focus-visible:outline-[#FB923C]"
                   >
                     <rect
                       x={xStart + 1}
@@ -422,7 +422,7 @@ export function AnalyticsTab({
         aria-label="Distribusi dan Breakdown Kategori"
         className="rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
             Distribusi Kategori
           </h2>
@@ -440,7 +440,7 @@ export function AnalyticsTab({
               onClick={() => handleChangeDonutMode('expense')}
               className={`rounded-lg px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] ${
                 donutMode === 'expense'
-                  ? 'bg-[#C2410C] text-white dark:bg-[#EA580C]'
+                  ? 'bg-[#C2410C] text-white'
                   : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
               }`}
             >
@@ -453,7 +453,7 @@ export function AnalyticsTab({
               onClick={() => handleChangeDonutMode('income')}
               className={`rounded-lg px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] ${
                 donutMode === 'income'
-                  ? 'bg-[#C2410C] text-white dark:bg-[#EA580C]'
+                  ? 'bg-[#C2410C] text-white'
                   : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
               }`}
             >

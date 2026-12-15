@@ -46,7 +46,7 @@ function statusMeta(status: TargetAllocationStatus): {
     case 'SIAP BAYAR':
       return {
         label: 'Siap Bayar',
-        badgeClass: 'bg-emerald-600 text-white shadow-xs',
+        badgeClass: 'bg-emerald-700 text-white shadow-xs',
         barClass: 'bg-emerald-500',
       };
     case 'PROSES':
@@ -201,7 +201,7 @@ export function TargetTab({
         <button
           type="button"
           onClick={openAddForm}
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#C2410C] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#C2410C] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
         >
           <PlusIcon className="h-3.5 w-3.5" />
           Target
@@ -360,7 +360,7 @@ export function TargetTab({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="target-amount" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
                   Nominal
                 </label>
@@ -375,12 +375,12 @@ export function TargetTab({
                     value={formatInputRupiah(amount)}
                     onChange={(e) => setAmount(parseRupiahInput(e.target.value))}
                     placeholder="0"
-                    className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-2 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                    className="tabular-nums w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 py-2 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
                   />
                 </div>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="target-order" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
                   Prioritas
                 </label>
@@ -391,7 +391,7 @@ export function TargetTab({
                   value={order === 0 ? '' : String(order)}
                   onChange={(e) => setOrder(parseRupiahInput(e.target.value))}
                   placeholder={String(targets.length + 1)}
-                  className="tabular-nums mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                  className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
                 />
               </div>
             </div>
@@ -425,7 +425,7 @@ export function TargetTab({
               <button
                 type="submit"
                 disabled={imageProcessing}
-                className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98] disabled:opacity-50 dark:bg-[#EA580C] dark:hover:bg-[#C2410C]"
+                className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98] disabled:opacity-50"
               >
                 {editingId ? 'Simpan' : 'Tambah Target'}
               </button>
@@ -451,7 +451,7 @@ export function TargetTab({
             aria-pressed={!isGrid}
             className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] ${
               !isGrid
-                ? 'bg-[#C2410C] text-white dark:bg-[#EA580C]'
+                ? 'bg-[#C2410C] text-white'
                 : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
@@ -464,7 +464,7 @@ export function TargetTab({
             aria-pressed={isGrid}
             className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] ${
               isGrid
-                ? 'bg-[#C2410C] text-white dark:bg-[#EA580C]'
+                ? 'bg-[#C2410C] text-white'
                 : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
@@ -613,7 +613,7 @@ export function TargetTab({
                               setConfirmToggleId(null);
                             }}
                             className={`flex-1 rounded-lg py-1 text-[11px] font-semibold text-white transition active:scale-[0.98] ${
-                              target.executed ? 'bg-amber-600' : 'bg-emerald-600'
+                              target.executed ? 'bg-amber-700' : 'bg-emerald-700'
                             }`}
                           >
                             {target.executed ? 'Belum?' : 'Sudah?'}
@@ -637,7 +637,7 @@ export function TargetTab({
                             target.executed
                               ? 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-200'
                               : status === 'SIAP BAYAR'
-                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                                 : 'bg-stone-100 text-[#C2410C] hover:bg-[#FFF7ED] dark:bg-stone-800 dark:text-[#FB923C]'
                           }`}
                         >
@@ -745,8 +745,8 @@ export function TargetTab({
                               }}
                               className={`rounded-lg px-2.5 py-1 text-xs font-semibold text-white transition active:scale-[0.98] ${
                                 target.executed
-                                  ? 'bg-amber-600 hover:bg-amber-700'
-                                  : 'bg-emerald-600 hover:bg-emerald-700'
+                                  ? 'bg-amber-700 hover:bg-amber-800'
+                                  : 'bg-emerald-700 hover:bg-emerald-800'
                               }`}
                             >
                               {target.executed ? 'Belum?' : 'Sudah?'}
@@ -770,7 +770,7 @@ export function TargetTab({
                               target.executed
                                 ? 'bg-stone-100 text-stone-700 hover:bg-stone-200/70 dark:bg-stone-800 dark:text-stone-200'
                                 : status === 'SIAP BAYAR'
-                                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                  ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                                   : 'bg-[#FFF7ED] text-[#C2410C] hover:bg-[#FFEDD5] dark:bg-orange-950/40 dark:text-[#FB923C]'
                             }`}
                           >

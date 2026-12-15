@@ -294,4 +294,21 @@ describe('buildDonutChartData', () => {
     expect(irregular.segments[0].id).toBe('c1');
     expect(irregular.segments[6].id).toBe('c7');
   });
+
+  it('guards against dominant+tiny slices, non-finite amounts, and empty palette fallback', () => {
+    const dominant = buildDonutChartData(
+      [
+        makeItem('big', 'Dominan', 999000),
+        makeItem('tiny', 'Kecil', 1000),
+        makeItem('bad-nan', 'NaN', Number.NaN),
+        makeItem('bad-neg', 'Negatif', -5000),
+      ],
+      [],
+    );
+    expect(dominant.total).toBe(1000000);
+    expect(dominant.segments).toHaveLength(2);
+    expect(dominant.segments.map((s) => s.percent)).toEqual([99.9, 0.1]);
+    expect(dominant.segments[0].colorHex).toBe(DONUT_PALETTE[0]);
+    expect(dominant.segments[1].colorHex).toBe(DONUT_PALETTE[1]);
+  });
 });
