@@ -6,6 +6,7 @@ import { MAX_IMAGE_DATA_URL_LENGTH } from './image';
 import {
   CORRUPTED_BACKUP_KEY,
   createDefaultAppData,
+  DEFAULT_NOTIFICATION_SETTINGS,
   exportAppDataToJson,
   exportDailyLogsToCsv,
   exportTransactionsToCsv,
@@ -17,6 +18,7 @@ import {
   loadAppDataWithStatus,
   migrateV1ToV2,
   parseAndValidateImportJson,
+  resolveNotificationSettings,
   saveAppData,
   STORAGE_KEY,
   validateAppData,
@@ -502,6 +504,52 @@ describe('validateAppData v2 & JSON import/export', () => {
     const usage = getStorageUsageInfo(SCHEMA_V2_PAYLOAD);
     expect(usage.usedBytes).toBeGreaterThan(0);
     expect(usage.isNearLimit).toBe(false);
+  });
+
+  it('keeps settings.notifications optional and backward-compatible while strictly validating when present', () => {
+    // Legacy v2 payload without settings.notifications remains 100% valid
+    const legacyV2 = structuredClone(SCHEMA_V2_PAYLOAD);
+    delete legacyV2.settings.notifications;
+    const legacyRes = validateAppData(legacyV2);
+    expect(legacyRes.ok).toBe(true);
+    if (legacyRes.ok) {
+      expect(legacyRes.data.settings.notifications).toBeUndefined();
+      expect(resolveNotificationSettings(legacyRes.data.settings.notifications)).toEqual(
+        DEFAULT_NOTIFICATION_SETTINGS,
+      );
+    }
+
+    // Valid notifications round-trips through export & import
+    const storage = createMemoryStorage();
+    const withNotif = structuredClone(SCHEMA_V2_PAYLOAD);
+    withNotif.settings.notifications = {
+      dailyReminderEnabled: true,
+      dailyReminderTime: '19:30',
+      skipTuesday: true,
+      weeklyBackupEnabled: true,
+    };
+    const exported = exportAppDataToJson(withNotif);
+    const imported = importAppDataFromJson(exported, storage);
+    expect(imported.ok).toBe(true);
+    expect(loadAppData(storage).settings.notifications).toEqual({
+      dailyReminderEnabled: true,
+      dailyReminderTime: '19:30',
+      skipTuesday: true,
+      weeklyBackupEnabled: true,
+    });
+
+    // Rejects malformed notifications object / invalid time / non-boolean flags
+    const badTime = structuredClone(withNotif);
+    badTime.settings.notifications!.dailyReminderTime = '25:99';
+    expect(validateAppData(badTime).ok).toBe(false);
+
+    const badBool = structuredClone(withNotif);
+    (badBool.settings.notifications as unknown as Record<string, unknown>).skipTuesday = 'yes';
+    expect(validateAppData(badBool).ok).toBe(false);
+
+    const badShape = structuredClone(withNotif);
+    (badShape.settings as unknown as Record<string, unknown>).notifications = 'invalid';
+    expect(validateAppData(badShape).ok).toBe(false);
   });
 });
 

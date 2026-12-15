@@ -3,6 +3,10 @@ import type { AppData, AppSettings, ThemeMode } from '../types';
 import { formatInputRupiah, getTodayIsoDate, parseRupiahInput } from '../utils/journal';
 import { exportTextFile } from '../utils/native';
 import {
+  isNativeNotificationPlatform,
+  type NotificationSyncResult,
+} from '../utils/notifications';
+import {
   exportAppDataToJson,
   exportDailyLogsToCsv,
   exportTransactionsToCsv,
@@ -10,13 +14,19 @@ import {
   getBackupFilename,
   getStorageUsageInfo,
   parseAndValidateImportJson,
+  resolveNotificationSettings,
 } from '../utils/storage';
 import { CloseIcon } from './Icons';
 
 interface SettingsModalProps {
   data: AppData;
-  onSaveSettings: (next: AppSettings) => void;
-  onConfirmImport: (nextData: AppData) => { ok: true } | { ok: false; error: string };
+  onSaveSettings: (next: AppSettings) => Promise<NotificationSyncResult>;
+  onConfirmImport: (
+    nextData: AppData,
+  ) => Promise<
+    | { ok: true; notificationResult: NotificationSyncResult }
+    | { ok: false; error: string }
+  >;
   onClose: () => void;
 }
 
@@ -33,10 +43,26 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const initialNotif = resolveNotificationSettings(data.settings.notifications);
+  const isNative = isNativeNotificationPlatform();
+
   const [dailyTarget, setDailyTarget] = useState(data.settings.dailyTarget);
   const [merintisStartDate, setMerintisStartDate] = useState(data.settings.merintisStartDate);
   const [merintisTotalDays, setMerintisTotalDays] = useState(data.settings.merintisTotalDays);
   const [theme, setTheme] = useState<ThemeMode>(data.settings.theme);
+  const [dailyReminderEnabled, setDailyReminderEnabled] = useState(
+    initialNotif.dailyReminderEnabled,
+  );
+  const [dailyReminderTime, setDailyReminderTime] = useState(initialNotif.dailyReminderTime);
+  const [skipTuesday, setSkipTuesday] = useState(initialNotif.skipTuesday);
+  const [weeklyBackupEnabled, setWeeklyBackupEnabled] = useState(
+    initialNotif.weeklyBackupEnabled,
+  );
+  const [isSaving, setIsSaving] = useState(false);
+  const [notifStatus, setNotifStatus] = useState<{
+    kind: 'success' | 'warning' | 'error';
+    message: string;
+  } | null>(null);
   const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null);
   const [backupStatus, setBackupStatus] = useState<{
     kind: 'success' | 'error';
@@ -55,18 +81,75 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  function handleSubmit(e: FormEvent) {
+  function formatNotificationStatus(
+    res: NotificationSyncResult,
+  ): { kind: 'success' | 'warning' | 'error'; message: string } | null {
+    if (res.status === 'scheduled') {
+      return {
+        kind: 'success',
+        message: 'Notifikasi lokal berhasil dijadwalkan.',
+      };
+    }
+    if (res.status === 'denied') {
+      return {
+        kind: 'warning',
+        message: 'Izin notifikasi ditolak. Aktifkan izin di pengaturan Android.',
+      };
+    }
+    if (res.status === 'error') {
+      return {
+        kind: 'error',
+        message: res.error,
+      };
+    }
+    return null;
+  }
+
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (isSaving) return;
+
+    const prevNotif = resolveNotificationSettings(data.settings.notifications);
+    const wasAnyNotifEnabled =
+      prevNotif.dailyReminderEnabled || prevNotif.weeklyBackupEnabled;
     const safeTotalDays = merintisTotalDays > 0 ? merintisTotalDays : 72;
-    onSaveSettings({
-      ...data.settings,
-      dailyTarget,
-      targetActiveDays: safeTotalDays,
-      merintisStartDate,
-      merintisTotalDays: safeTotalDays,
-      theme,
-    });
-    onClose();
+    const safeReminderTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(dailyReminderTime)
+      ? dailyReminderTime
+      : '20:00';
+
+    setIsSaving(true);
+    try {
+      const syncResult = await onSaveSettings({
+        ...data.settings,
+        dailyTarget,
+        targetActiveDays: safeTotalDays,
+        merintisStartDate,
+        merintisTotalDays: safeTotalDays,
+        theme,
+        notifications: {
+          dailyReminderEnabled,
+          dailyReminderTime: safeReminderTime,
+          skipTuesday,
+          weeklyBackupEnabled,
+        },
+      });
+
+      const statusBanner = formatNotificationStatus(syncResult);
+      if (statusBanner) {
+        setNotifStatus(statusBanner);
+        return;
+      }
+      if (syncResult.status === 'disabled' && wasAnyNotifEnabled) {
+        setNotifStatus({
+          kind: 'success',
+          message: 'Pengaturan tersimpan. Notifikasi lokal dimatikan.',
+        });
+        return;
+      }
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   async function triggerExport(
@@ -128,9 +211,9 @@ export function SettingsModal({
     }
   }
 
-  function handleApplyPendingRestore() {
+  async function handleApplyPendingRestore() {
     if (!pendingRestore) return;
-    const commit = onConfirmImport(pendingRestore.data);
+    const commit = await onConfirmImport(pendingRestore.data);
     if (!commit.ok) {
       setBackupStatus({
         kind: 'error',
@@ -139,10 +222,18 @@ export function SettingsModal({
       return;
     }
 
+    const restoredNotif = resolveNotificationSettings(
+      pendingRestore.data.settings.notifications,
+    );
     setDailyTarget(pendingRestore.data.settings.dailyTarget);
     setMerintisStartDate(pendingRestore.data.settings.merintisStartDate);
     setMerintisTotalDays(pendingRestore.data.settings.merintisTotalDays);
     setTheme(pendingRestore.data.settings.theme);
+    setDailyReminderEnabled(restoredNotif.dailyReminderEnabled);
+    setDailyReminderTime(restoredNotif.dailyReminderTime);
+    setSkipTuesday(restoredNotif.skipTuesday);
+    setWeeklyBackupEnabled(restoredNotif.weeklyBackupEnabled);
+    setNotifStatus(formatNotificationStatus(commit.notificationResult));
     setBackupStatus({
       kind: 'success',
       message: `Backup dipulihkan (${pendingRestore.data.transactions.length} transaksi, ${pendingRestore.data.targets.length} target).`,
@@ -274,11 +365,176 @@ export function SettingsModal({
             </div>
           </div>
 
+          {/* Notifikasi Lokal */}
+          <div className="border-t border-stone-200/70 pt-4 dark:border-stone-800">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+                Notifikasi Lokal
+              </h3>
+              {!isNative && (
+                <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                  Aktif di aplikasi Android (.apk)
+                </span>
+              )}
+            </div>
+
+            <div className="mt-3 space-y-3 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span
+                    id="label-daily-reminder"
+                    className="block text-xs font-semibold text-[#1C1917] dark:text-stone-100"
+                  >
+                    Pengingat Catat Harian
+                  </span>
+                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                    Ingatkan catat pemasukan &amp; pengeluaran
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={dailyReminderEnabled}
+                  aria-labelledby="label-daily-reminder"
+                  onClick={() => {
+                    setDailyReminderEnabled((v) => !v);
+                    setNotifStatus(null);
+                  }}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    dailyReminderEnabled
+                      ? 'bg-[#C2410C]'
+                      : 'bg-stone-300 dark:bg-stone-700'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      dailyReminderEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div
+                className={`space-y-2.5 border-t border-stone-200/70 pt-2.5 dark:border-stone-800 ${
+                  dailyReminderEnabled ? '' : 'opacity-60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="setting-reminder-time"
+                    className="text-xs font-medium text-stone-600 dark:text-stone-300"
+                  >
+                    Jam Pengingat
+                  </label>
+                  <input
+                    id="setting-reminder-time"
+                    type="time"
+                    value={dailyReminderTime}
+                    onChange={(e) => {
+                      setDailyReminderTime(e.target.value);
+                      setNotifStatus(null);
+                    }}
+                    className="tabular-nums rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100 dark:focus:border-[#FB923C]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span
+                      id="label-skip-tuesday"
+                      className="block text-xs font-medium text-stone-600 dark:text-stone-300"
+                    >
+                      Libur Hari Selasa
+                    </span>
+                    <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                      Lewati pengingat setiap hari Selasa
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={skipTuesday}
+                    aria-labelledby="label-skip-tuesday"
+                    onClick={() => {
+                      setSkipTuesday((v) => !v);
+                      setNotifStatus(null);
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                      skipTuesday
+                        ? 'bg-[#C2410C]'
+                        : 'bg-stone-300 dark:bg-stone-700'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                        skipTuesday ? 'translate-x-5.5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-stone-200/70 pt-3 dark:border-stone-800">
+                <div className="min-w-0">
+                  <span
+                    id="label-weekly-backup"
+                    className="block text-xs font-semibold text-[#1C1917] dark:text-stone-100"
+                  >
+                    Pengingat Backup Mingguan
+                  </span>
+                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                    Setiap Minggu pukul 20:30
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={weeklyBackupEnabled}
+                  aria-labelledby="label-weekly-backup"
+                  onClick={() => {
+                    setWeeklyBackupEnabled((v) => !v);
+                    setNotifStatus(null);
+                  }}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    weeklyBackupEnabled
+                      ? 'bg-[#C2410C]'
+                      : 'bg-stone-300 dark:bg-stone-700'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      weeklyBackupEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {notifStatus && (
+              <p
+                role="status"
+                className={`mt-2.5 rounded-xl px-3 py-2 text-xs font-medium ${
+                  notifStatus.kind === 'success'
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : notifStatus.kind === 'warning'
+                      ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                      : 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                }`}
+              >
+                {notifStatus.message}
+              </p>
+            )}
+          </div>
+
           <button
             type="submit"
-            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
+            disabled={isSaving}
+            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] disabled:opacity-60"
           >
-            Simpan Pengaturan
+            {isSaving ? 'Menyimpan...' : 'Simpan Pengaturan'}
           </button>
         </form>
 

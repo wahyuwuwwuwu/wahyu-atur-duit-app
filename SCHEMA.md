@@ -7,7 +7,13 @@
     "theme": "light",
     "targetLayout": "1-col",
     "merintisStartDate": "2026-12-14",
-    "merintisTotalDays": 72
+    "merintisTotalDays": 72,
+    "notifications": {
+      "dailyReminderEnabled": false,
+      "dailyReminderTime": "20:00",
+      "skipTuesday": true,
+      "weeklyBackupEnabled": false
+    }
   },
   "wallets": [
     { "id": "cash", "name": "Cash", "group": "Tunai Harian", "balance": 0, "note": "", "updatedAt": "" },

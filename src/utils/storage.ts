@@ -24,6 +24,7 @@ import {
   type DailyLog,
   type DayStatus,
   type FinancialTarget,
+  type NotificationSettings,
   type TargetLayout,
   type ThemeMode,
   type Transaction,
@@ -38,6 +39,27 @@ import { isValidTargetImageDataUrl, MAX_IMAGE_DATA_URL_LENGTH } from './image';
 
 export const STORAGE_KEY = 'wahyu-atur-duit:v1';
 export const CORRUPTED_BACKUP_KEY = 'wahyu-atur-duit:v1:corrupted-backup';
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  dailyReminderEnabled: false,
+  dailyReminderTime: '20:00',
+  skipTuesday: true,
+  weeklyBackupEnabled: false,
+};
+
+export function resolveNotificationSettings(
+  notifications?: NotificationSettings,
+): NotificationSettings {
+  return {
+    dailyReminderEnabled:
+      notifications?.dailyReminderEnabled ?? DEFAULT_NOTIFICATION_SETTINGS.dailyReminderEnabled,
+    dailyReminderTime:
+      notifications?.dailyReminderTime ?? DEFAULT_NOTIFICATION_SETTINGS.dailyReminderTime,
+    skipTuesday: notifications?.skipTuesday ?? DEFAULT_NOTIFICATION_SETTINGS.skipTuesday,
+    weeklyBackupEnabled:
+      notifications?.weeklyBackupEnabled ?? DEFAULT_NOTIFICATION_SETTINGS.weeklyBackupEnabled,
+  };
+}
 
 export const DEFAULT_SETTINGS: AppSettings = {
   dailyTarget: 120000,
@@ -652,6 +674,33 @@ function validateV1AppData(raw: Record<string, unknown>): ValidationResult<AppDa
   };
 }
 
+function validateNotificationSettings(raw: unknown): ValidationResult<NotificationSettings> {
+  if (!isRecord(raw)) {
+    return fail('settings.notifications harus berupa objek.');
+  }
+  if (typeof raw.dailyReminderEnabled !== 'boolean') {
+    return fail('settings.notifications.dailyReminderEnabled harus boolean.');
+  }
+  if (!isValidTimeHHMM(raw.dailyReminderTime)) {
+    return fail('settings.notifications.dailyReminderTime harus format HH:mm.');
+  }
+  if (typeof raw.skipTuesday !== 'boolean') {
+    return fail('settings.notifications.skipTuesday harus boolean.');
+  }
+  if (typeof raw.weeklyBackupEnabled !== 'boolean') {
+    return fail('settings.notifications.weeklyBackupEnabled harus boolean.');
+  }
+  return {
+    ok: true,
+    data: {
+      dailyReminderEnabled: raw.dailyReminderEnabled,
+      dailyReminderTime: raw.dailyReminderTime,
+      skipTuesday: raw.skipTuesday,
+      weeklyBackupEnabled: raw.weeklyBackupEnabled,
+    },
+  };
+}
+
 function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppData> {
   if (typeof raw.exportedAt !== 'string') {
     return fail('Field exportedAt harus berupa string.');
@@ -667,6 +716,7 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
     targetLayout,
     merintisStartDate,
     merintisTotalDays,
+    notifications,
   } = raw.settings;
 
   if (!isNonNegativeInt(dailyTarget)) {
@@ -689,6 +739,13 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
   }
   if (!isNonNegativeInt(merintisTotalDays)) {
     return fail('settings.merintisTotalDays harus bilangan bulat >= 0.');
+  }
+
+  let validatedNotifications: NotificationSettings | undefined;
+  if (notifications !== undefined) {
+    const notifRes = validateNotificationSettings(notifications);
+    if (!notifRes.ok) return notifRes;
+    validatedNotifications = notifRes.data;
   }
 
   const walletsRes = validateWallets(raw.wallets);
@@ -727,19 +784,24 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
       : validateUnexpectedExpenses(raw.unexpectedExpenses);
   if (!expRes.ok) return expRes;
 
+  const validatedSettings: AppSettings = {
+    dailyTarget,
+    targetActiveDays,
+    theme: theme as ThemeMode,
+    targetLayout: targetLayout as TargetLayout,
+    merintisStartDate,
+    merintisTotalDays,
+  };
+  if (validatedNotifications !== undefined) {
+    validatedSettings.notifications = validatedNotifications;
+  }
+
   return {
     ok: true,
     data: {
       schemaVersion: SCHEMA_VERSION,
       exportedAt: raw.exportedAt,
-      settings: {
-        dailyTarget,
-        targetActiveDays,
-        theme: theme as ThemeMode,
-        targetLayout: targetLayout as TargetLayout,
-        merintisStartDate,
-        merintisTotalDays,
-      },
+      settings: validatedSettings,
       wallets: walletsRes.data,
       targets: targetsRes.data,
       categories: categoriesRes.data,

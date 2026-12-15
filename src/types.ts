@@ -82,6 +82,13 @@ export const CATEGORY_COLOR_PRESETS = [
 
 export type CategoryColorPreset = (typeof CATEGORY_COLOR_PRESETS)[number];
 
+export interface NotificationSettings {
+  dailyReminderEnabled: boolean;
+  dailyReminderTime: string;
+  skipTuesday: boolean;
+  weeklyBackupEnabled: boolean;
+}
+
 export interface AppSettings {
   dailyTarget: number;
   targetActiveDays: number;
@@ -89,6 +96,7 @@ export interface AppSettings {
   targetLayout: TargetLayout;
   merintisStartDate: string;
   merintisTotalDays: number;
+  notifications?: NotificationSettings;
 }
 
 export interface LegacyAppSettingsV1 {

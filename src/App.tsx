@@ -35,6 +35,10 @@ import {
 } from './utils/native';
 import { parseTabFromHash, tabToHash, type TabId } from './utils/navigation';
 import {
+  syncLocalNotifications,
+  type NotificationSyncResult,
+} from './utils/notifications';
+import {
   formatLocalIsoTimestamp,
   loadAppDataWithStatus,
   saveAppData,
@@ -226,16 +230,29 @@ export default function App() {
     commitData(updater(dataRef.current));
   }
 
-  function handleSaveSettings(nextSettings: AppSettings) {
-    updateData((prev) => ({ ...prev, settings: nextSettings }));
+  async function handleSaveSettings(
+    nextSettings: AppSettings,
+  ): Promise<NotificationSyncResult> {
+    const committed = commitData({ ...dataRef.current, settings: nextSettings });
+    if (!committed.ok) {
+      return { status: 'error', scheduledCount: 0, error: committed.error };
+    }
+    return syncLocalNotifications(nextSettings.notifications);
   }
 
-  function handleConfirmImport(nextData: AppData) {
+  async function handleConfirmImport(
+    nextData: AppData,
+  ): Promise<
+    | { ok: true; notificationResult: NotificationSyncResult }
+    | { ok: false; error: string }
+  > {
     const result = commitData(nextData);
-    if (result.ok) {
-      setDataRevision((r) => r + 1);
+    if (!result.ok) {
+      return result;
     }
-    return result;
+    setDataRevision((r) => r + 1);
+    const notificationResult = await syncLocalNotifications(nextData.settings.notifications);
+    return { ok: true, notificationResult };
   }
 
   function handleAddTransaction(tx: Transaction) {
