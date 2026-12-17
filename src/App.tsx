@@ -12,7 +12,11 @@ import {
 import { SettingsModal } from './components/SettingsModal';
 import { TargetTab } from './components/TargetTab';
 import { TransactionsTab } from './components/TransactionsTab';
-import { WalletTab } from './components/WalletTab';
+import {
+  WalletTab,
+  type QuickTransferInput,
+  type RealBalanceUpdateInput,
+} from './components/WalletTab';
 import type {
   AppData,
   AppSettings,
@@ -21,10 +25,13 @@ import type {
   ValidationResult,
 } from './types';
 import {
+  addBatchTransactionsWithWalletSync,
   addTransactionWithWalletSync,
   adjustWalletBalance,
   calculateFinanceSummary,
   deleteTransactionWithWalletSync,
+  getVaultBalances,
+  PRIMARY_VAULT_WALLET_ID,
   updateTransactionWithWalletSync,
 } from './utils/finance';
 import { getTodayIsoDate } from './utils/journal';
@@ -44,13 +51,15 @@ import {
   saveAppData,
 } from './utils/storage';
 import {
+  completeTargetWithVaultSync,
   deleteTarget,
   moveTargetOrder,
-  toggleTargetExecuted,
+  undoTargetWithVaultSync,
   upsertTarget,
   type TargetInput,
 } from './utils/targets';
 import {
+  getCurrentTimeHHMM,
   upsertCategory,
   type CategoryInput,
   type TransactionFilter,
@@ -113,6 +122,7 @@ export default function App() {
   );
 
   const financeSummary = useMemo(() => calculateFinanceSummary(data), [data]);
+  const vault = useMemo(() => getVaultBalances(data.wallets), [data.wallets]);
 
   useEffect(() => {
     const isDark = data.settings.theme === 'dark';
@@ -267,6 +277,19 @@ export default function App() {
     }));
   }
 
+  function handleAddBatchTransactions(txs: Transaction[]) {
+    if (txs.length === 0) return;
+    const updatedAt = formatLocalIsoTimestamp();
+    updateData((prev) => ({
+      ...prev,
+      ...addBatchTransactionsWithWalletSync(
+        { transactions: prev.transactions, wallets: prev.wallets },
+        txs,
+        updatedAt,
+      ),
+    }));
+  }
+
   function handleUpdateTransaction(oldTxId: string, nextTx: Transaction) {
     const updatedAt = formatLocalIsoTimestamp();
     updateData((prev) => ({
@@ -313,12 +336,42 @@ export default function App() {
     }));
   }
 
-  function handleToggleTargetExecuted(targetId: string) {
-    const nowIso = formatLocalIsoTimestamp();
-    updateData((prev) => ({
-      ...prev,
-      targets: toggleTargetExecuted(prev.targets, targetId, nowIso),
-    }));
+  function handleCompleteTarget(options: {
+    targetId: string;
+    executedDate: string;
+    executedTime: string;
+    actualAmount: number;
+    deductFromVault: boolean;
+  }) {
+    const updatedAt = formatLocalIsoTimestamp();
+    updateData((prev) => {
+      const synced = completeTargetWithVaultSync(
+        { targets: prev.targets, wallets: prev.wallets, transactions: prev.transactions },
+        { ...options, updatedAt },
+      );
+      return {
+        ...prev,
+        targets: synced.targets,
+        wallets: synced.wallets,
+        transactions: synced.transactions,
+      };
+    });
+  }
+
+  function handleUndoTarget(options: { targetId: string; refundToVault: boolean }) {
+    const updatedAt = formatLocalIsoTimestamp();
+    updateData((prev) => {
+      const synced = undoTargetWithVaultSync(
+        { targets: prev.targets, wallets: prev.wallets, transactions: prev.transactions },
+        { ...options, updatedAt },
+      );
+      return {
+        ...prev,
+        targets: synced.targets,
+        wallets: synced.wallets,
+        transactions: synced.transactions,
+      };
+    });
   }
 
   function handleMoveTargetOrder(targetId: string, direction: 'up' | 'down') {
@@ -374,21 +427,151 @@ export default function App() {
     return committed.ok ? res : committed;
   }
 
-  function handleAdjustWallet(
-    walletId: string,
-    actualBalance: number,
-    note?: string,
-  ): number {
+  function handleReconcileRealBalance(
+    input: RealBalanceUpdateInput,
+  ): { diff: number; recordedTx: boolean } {
     const updatedAt = formatLocalIsoTimestamp();
-    const { wallets: nextWallets, diff } = adjustWalletBalance(
-      dataRef.current.wallets,
-      walletId,
-      actualBalance,
+    const prev = dataRef.current;
+    const { wallets: adjustedWallets, diff } = adjustWalletBalance(
+      prev.wallets,
+      input.walletId,
+      input.actualBalance,
       updatedAt,
-      note,
+      input.note,
     );
-    commitData({ ...dataRef.current, wallets: nextWallets });
-    return diff;
+
+    if (diff === 0 || input.reason === 'adjust-only') {
+      commitData({ ...prev, wallets: adjustedWallets });
+      return { diff, recordedTx: false };
+    }
+
+    const txId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `tx-adj-${crypto.randomUUID()}`
+        : `tx-adj-${Date.now()}`;
+    const timeNow = getCurrentTimeHHMM();
+    const absDiff = Math.abs(diff);
+    let nextWallets = adjustedWallets;
+    let nextTx: Transaction | null = null;
+
+    if (diff > 0 && input.reason === 'record-income') {
+      nextTx = {
+        id: txId,
+        type: 'income',
+        amount: absDiff,
+        date: today,
+        time: timeNow,
+        categoryId: input.categoryId || 'cat-shopee',
+        walletId: input.walletId,
+        note: input.reasonNote || 'Selisih update saldo riil',
+        affectsWallet: false,
+      };
+    } else if (diff < 0 && input.reason === 'record-expense') {
+      nextTx = {
+        id: txId,
+        type: 'expense',
+        amount: absDiff,
+        date: today,
+        time: timeNow,
+        categoryId: input.categoryId || 'cat-operational',
+        walletId: input.walletId,
+        note: input.reasonNote || 'Selisih update saldo riil',
+        affectsWallet: false,
+      };
+    } else if (
+      diff < 0 &&
+      input.reason === 'transfer-to-jago' &&
+      input.walletId !== PRIMARY_VAULT_WALLET_ID &&
+      nextWallets.some((w) => w.id === PRIMARY_VAULT_WALLET_ID)
+    ) {
+      nextWallets = nextWallets.map((w) =>
+        w.id === PRIMARY_VAULT_WALLET_ID
+          ? { ...w, balance: w.balance + absDiff, updatedAt }
+          : w,
+      );
+      nextTx = {
+        id: txId,
+        type: 'transfer',
+        amount: absDiff,
+        date: today,
+        time: timeNow,
+        categoryId: '',
+        walletId: input.walletId,
+        toWalletId: PRIMARY_VAULT_WALLET_ID,
+        note: input.reasonNote || 'Setor ke Bank Jago (Update Riil)',
+        affectsWallet: false,
+      };
+    } else if (
+      diff > 0 &&
+      input.reason === 'transfer-from-other' &&
+      input.counterpartyWalletId &&
+      input.counterpartyWalletId !== input.walletId &&
+      nextWallets.some((w) => w.id === input.counterpartyWalletId)
+    ) {
+      if (input.syncCounterpartyBalance) {
+        nextWallets = nextWallets.map((w) =>
+          w.id === input.counterpartyWalletId
+            ? { ...w, balance: Math.max(0, w.balance - absDiff), updatedAt }
+            : w,
+        );
+      }
+      nextTx = {
+        id: txId,
+        type: 'transfer',
+        amount: absDiff,
+        date: today,
+        time: timeNow,
+        categoryId: '',
+        walletId: input.counterpartyWalletId,
+        toWalletId: input.walletId,
+        note: input.reasonNote || 'Pindah saldo (Update Riil)',
+        affectsWallet: false,
+      };
+    }
+
+    commitData({
+      ...prev,
+      wallets: nextWallets,
+      transactions: nextTx ? [...prev.transactions, nextTx] : prev.transactions,
+    });
+    return { diff, recordedTx: Boolean(nextTx) };
+  }
+
+  function handleQuickTransfer(input: QuickTransferInput): ValidationResult<unknown> {
+    if (input.amount <= 0 || !Number.isSafeInteger(input.amount)) {
+      return { ok: false, error: 'Nominal pindah dana harus bilangan bulat > 0.' };
+    }
+    if (input.fromWalletId === input.toWalletId) {
+      return { ok: false, error: 'Dompet asal dan tujuan harus berbeda.' };
+    }
+    const updatedAt = formatLocalIsoTimestamp();
+    const tx: Transaction = {
+      id:
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `tx-trf-${crypto.randomUUID()}`
+          : `tx-trf-${Date.now()}`,
+      type: 'transfer',
+      amount: input.amount,
+      date: today,
+      time: getCurrentTimeHHMM(),
+      categoryId: '',
+      walletId: input.fromWalletId,
+      toWalletId: input.toWalletId,
+      note: input.note,
+      affectsWallet: true,
+    };
+    const prev = dataRef.current;
+    const synced = addTransactionWithWalletSync(
+      { transactions: prev.transactions, wallets: prev.wallets },
+      tx,
+      updatedAt,
+    );
+    const committed = commitData({
+      ...prev,
+      transactions: synced.transactions,
+      wallets: synced.wallets,
+    });
+    return committed.ok ? { ok: true, data: tx } : committed;
   }
 
   return (
@@ -454,6 +637,7 @@ export default function App() {
                 wallets={data.wallets}
                 initialFilter={txPresetFilter}
                 onAddTransaction={handleAddTransaction}
+                onAddBatchTransactions={handleAddBatchTransactions}
                 onUpdateTransaction={handleUpdateTransaction}
                 onDeleteTransaction={handleDeleteTransaction}
                 onUpsertCategory={handleUpsertCategory}
@@ -461,12 +645,16 @@ export default function App() {
             )}
             {activeTab === 'target' && (
               <TargetTab
+                today={today}
+                dailyTarget={data.settings.dailyTarget}
+                vaultBalance={vault.vaultBalance}
                 targets={data.targets}
                 summary={financeSummary}
                 targetLayout={data.settings.targetLayout}
                 onChangeTargetLayout={handleChangeTargetLayout}
                 onUpsertTarget={handleUpsertTarget}
-                onToggleExecuted={handleToggleTargetExecuted}
+                onCompleteTarget={handleCompleteTarget}
+                onUndoTarget={handleUndoTarget}
                 onMoveOrder={handleMoveTargetOrder}
                 onDeleteTarget={handleDeleteTarget}
               />
@@ -474,12 +662,13 @@ export default function App() {
             {activeTab === 'dompet' && (
               <WalletTab
                 wallets={data.wallets}
+                categories={data.categories}
                 transactions={data.transactions}
-                availableBalance={financeSummary.availableBalance}
                 onAddWallet={handleAddWallet}
                 onUpdateWallet={handleUpdateWallet}
                 onDeleteWallet={handleDeleteWallet}
-                onAdjustWallet={handleAdjustWallet}
+                onReconcileRealBalance={handleReconcileRealBalance}
+                onQuickTransfer={handleQuickTransfer}
               />
             )}
             {activeTab === 'analisa' && (

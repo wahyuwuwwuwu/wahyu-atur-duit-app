@@ -318,6 +318,15 @@ function validateTargets(raw: unknown): ValidationResult<FinancialTarget[]> {
         );
       }
     }
+    if (item.note !== undefined && typeof item.note !== 'string') {
+      return fail(`targets[${i}].note harus string.`);
+    }
+    if (item.paidFromVault !== undefined && typeof item.paidFromVault !== 'boolean') {
+      return fail(`targets[${i}].paidFromVault harus boolean.`);
+    }
+    if (item.actualPaidAmount !== undefined && !isNonNegativeInt(item.actualPaidAmount)) {
+      return fail(`targets[${i}].actualPaidAmount harus bilangan bulat >= 0.`);
+    }
     targetIds.add(item.id);
     const target: FinancialTarget = {
       id: item.id,
@@ -330,6 +339,15 @@ function validateTargets(raw: unknown): ValidationResult<FinancialTarget[]> {
     };
     if (item.imageDataUrl !== undefined) {
       target.imageDataUrl = item.imageDataUrl;
+    }
+    if (item.note !== undefined) {
+      target.note = item.note;
+    }
+    if (item.paidFromVault !== undefined) {
+      target.paidFromVault = item.paidFromVault;
+    }
+    if (item.actualPaidAmount !== undefined) {
+      target.actualPaidAmount = item.actualPaidAmount;
     }
     targets.push(target);
   }
@@ -510,6 +528,12 @@ function validateTransactions(raw: unknown): ValidationResult<Transaction[]> {
     ) {
       return fail(`transactions[${i}].dayStatus tidak valid.`);
     }
+    if (item.affectsWallet !== undefined && typeof item.affectsWallet !== 'boolean') {
+      return fail(`transactions[${i}].affectsWallet harus boolean.`);
+    }
+    if (item.targetId !== undefined && !isNonEmptyString(item.targetId)) {
+      return fail(`transactions[${i}].targetId tidak boleh kosong.`);
+    }
 
     txIds.add(item.id);
     const tx: Transaction = {
@@ -527,6 +551,12 @@ function validateTransactions(raw: unknown): ValidationResult<Transaction[]> {
     }
     if (item.dayStatus !== undefined) {
       tx.dayStatus = item.dayStatus as DayStatus;
+    }
+    if (item.affectsWallet !== undefined) {
+      tx.affectsWallet = item.affectsWallet;
+    }
+    if (item.targetId !== undefined) {
+      tx.targetId = item.targetId.trim();
     }
     transactions.push(tx);
   }

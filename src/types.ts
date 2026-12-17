@@ -150,6 +150,9 @@ export interface FinancialTarget {
   executed: boolean;
   executedAt: string | null;
   imageDataUrl?: string;
+  note?: string;
+  paidFromVault?: boolean;
+  actualPaidAmount?: number;
 }
 
 export interface Category {
@@ -171,6 +174,8 @@ export interface Transaction {
   toWalletId?: string;
   note: string;
   dayStatus?: DayStatus;
+  affectsWallet?: boolean;
+  targetId?: string;
 }
 
 export interface DailyLog {

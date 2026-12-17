@@ -8,7 +8,7 @@ import {
   type TransactionType,
   type Wallet,
 } from '../types';
-import { formatRupiah } from '../utils/finance';
+import { formatRupiah, isPrimaryVaultWallet, PRIMARY_VAULT_WALLET_ID } from '../utils/finance';
 import {
   formatIndonesianDate,
   formatInputRupiah,
@@ -41,6 +41,7 @@ interface TransactionsTabProps {
   wallets: readonly Wallet[];
   initialFilter?: Partial<TransactionFilter> | null;
   onAddTransaction: (tx: Transaction) => void;
+  onAddBatchTransactions: (txs: Transaction[]) => void;
   onUpdateTransaction: (oldTxId: string, nextTx: Transaction) => void;
   onDeleteTransaction: (txId: string) => void;
   onUpsertCategory: (input: CategoryInput) => void;
@@ -138,12 +139,28 @@ export function TransactionsTab({
   wallets,
   initialFilter,
   onAddTransaction,
+  onAddBatchTransactions,
   onUpdateTransaction,
   onDeleteTransaction,
   onUpsertCategory,
 }: TransactionsTabProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const amountInputRef = useRef<HTMLInputElement>(null);
+
+  // Top entry mode: Rekap Narik (Bersih / Kotor) vs Manual
+  const [entryMode, setEntryMode] = useState<'recap' | 'manual'>('recap');
+  const [recapIncomeMode, setRecapIncomeMode] = useState<'net' | 'gross'>('net');
+  const [recapAmount, setRecapAmount] = useState(0);
+  const [recapDate, setRecapDate] = useState(today);
+  const [recapDayStatus, setRecapDayStatus] = useState<DayStatus>('Narik');
+  const [recapWalletId, setRecapWalletId] = useState(() =>
+    findWalletOrFallback(wallets, PRIMARY_VAULT_WALLET_ID),
+  );
+  const [recapBensin, setRecapBensin] = useState(0);
+  const [recapMakan, setRecapMakan] = useState(0);
+  const [recapLainnya, setRecapLainnya] = useState(0);
+  const [recapNote, setRecapNote] = useState('');
+  const [recapError, setRecapError] = useState('');
 
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [txType, setTxType] = useState<TransactionType>('expense');
@@ -159,6 +176,7 @@ export function TransactionsTab({
   );
   const [note, setNote] = useState('');
   const [dayStatus, setDayStatus] = useState<DayStatus | ''>('');
+  const [affectsWallet, setAffectsWallet] = useState(false);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [savedFeedback, setSavedFeedback] = useState('');
@@ -205,20 +223,39 @@ export function TransactionsTab({
       ? toWalletId
       : findOtherWallet(wallets, effectiveWalletId);
 
+  const effectiveRecapWalletId = walletById.has(recapWalletId)
+    ? recapWalletId
+    : findWalletOrFallback(wallets, PRIMARY_VAULT_WALLET_ID);
+
+  const effectiveAffectsWallet = txType === 'transfer' ? true : affectsWallet;
+
   const clampCheck = useMemo(
     () =>
       willClampWalletBalance(
         wallets,
-        { type: txType, amount, walletId: effectiveWalletId },
+        {
+          type: txType,
+          amount,
+          walletId: effectiveWalletId,
+          affectsWallet: effectiveAffectsWallet,
+        },
         editingTx,
       ),
-    [wallets, txType, amount, effectiveWalletId, editingTx],
+    [wallets, txType, amount, effectiveWalletId, effectiveAffectsWallet, editingTx],
   );
+
+  function defaultAffectsWalletFor(type: TransactionType, targetWalletId: string): boolean {
+    if (type === 'transfer') return true;
+    // Bank Jago is integrated for income; Bank Jago expense requires explicit emergency opt-in;
+    // non-Jago wallets default to record-only (managed via Update Saldo Riil).
+    return type === 'income' && isPrimaryVaultWallet(targetWalletId);
+  }
 
   function switchType(nextType: TransactionType) {
     setTxType(nextType);
     setActivePresetId(null);
     setFormError('');
+    setAffectsWallet(defaultAffectsWalletFor(nextType, effectiveWalletId));
     if (nextType === 'transfer') {
       const nextDest =
         effectiveToWalletId && effectiveToWalletId !== effectiveWalletId
@@ -241,20 +278,107 @@ export function TransactionsTab({
   }
 
   function applyPreset(preset: QuickPreset) {
+    setEntryMode('manual');
     setEditingTx(null);
     setActivePresetId(preset.id);
     setTxType(preset.type);
     setCategoryId(
       findCategoryOrFallback(categories, preset.preferredCategoryId, preset.type),
     );
-    setWalletId(findWalletOrFallback(wallets, preset.preferredWalletId));
+    const nextWallet = findWalletOrFallback(
+      wallets,
+      preset.type === 'income' ? PRIMARY_VAULT_WALLET_ID : preset.preferredWalletId,
+    );
+    setWalletId(nextWallet);
+    setAffectsWallet(defaultAffectsWalletFor(preset.type, nextWallet));
     setDate(today);
     setTime(getCurrentTimeHHMM());
     setNote(preset.note);
     setDayStatus(preset.dayStatus ?? '');
     setFormError('');
     setSavedFeedback('');
-    amountInputRef.current?.focus();
+    requestAnimationFrame(() => amountInputRef.current?.focus());
+  }
+
+  function handleRecapSubmit(e: FormEvent) {
+    e.preventDefault();
+    setRecapError('');
+    const totalOps = recapBensin + recapMakan + recapLainnya;
+
+    if (recapAmount <= 0 && totalOps <= 0) {
+      setRecapError('Isi nominal pemasukan atau pengeluaran terlebih dahulu.');
+      return;
+    }
+    if (!recapDate) {
+      setRecapError('Tanggal wajib diisi.');
+      return;
+    }
+
+    const nowTime = getCurrentTimeHHMM();
+    const batch: Transaction[] = [];
+    const targetIsJago = isPrimaryVaultWallet(effectiveRecapWalletId);
+    const cleanNote = recapNote.trim();
+
+    if (recapAmount > 0) {
+      batch.push({
+        id: makeTransactionId(),
+        type: 'income',
+        amount: recapAmount,
+        date: recapDate,
+        time: nowTime,
+        categoryId: findCategoryOrFallback(categories, 'cat-shopee', 'income'),
+        walletId: effectiveRecapWalletId,
+        note:
+          cleanNote ||
+          (recapIncomeMode === 'net' ? 'Rekap bersih harian' : 'Rekap kotor harian'),
+        dayStatus: recapDayStatus,
+        affectsWallet: targetIsJago,
+      });
+    }
+
+    const expenseEntries: { amount: number; catId: string; label: string }[] = [
+      { amount: recapBensin, catId: 'cat-operational', label: 'Bensin / Operasional' },
+      { amount: recapMakan, catId: 'cat-food', label: 'Makan & Jajan' },
+      { amount: recapLainnya, catId: 'cat-other', label: 'Pengeluaran harian lain' },
+    ];
+
+    // In Net mode, operational expenses are logged for Analytics ONLY (affectsWallet: false) so they
+    // never double-deduct the net income already deposited into Bank Jago!
+    const expenseAffectsWallet = recapIncomeMode === 'gross' && targetIsJago;
+    const expenseWalletId =
+      recapIncomeMode === 'gross'
+        ? effectiveRecapWalletId
+        : findWalletOrFallback(wallets, 'cash');
+
+    for (const item of expenseEntries) {
+      if (item.amount <= 0) continue;
+      batch.push({
+        id: makeTransactionId(),
+        type: 'expense',
+        amount: item.amount,
+        date: recapDate,
+        time: nowTime,
+        categoryId: findCategoryOrFallback(categories, item.catId, 'expense'),
+        walletId: expenseWalletId,
+        note: cleanNote ? `${item.label} · ${cleanNote}` : item.label,
+        affectsWallet: expenseAffectsWallet,
+      });
+    }
+
+    onAddBatchTransactions(batch);
+    const netIntoWallet =
+      recapIncomeMode === 'net' ? recapAmount : Math.max(0, recapAmount - totalOps);
+    const targetName = walletById.get(effectiveRecapWalletId)?.name ?? 'Dompet';
+    setSavedFeedback(
+      targetIsJago && netIntoWallet > 0
+        ? `Rekap tersimpan · ${targetName} +${formatRupiah(netIntoWallet)}`
+        : `Rekap tersimpan (${batch.length} catatan)`,
+    );
+    setRecapAmount(0);
+    setRecapBensin(0);
+    setRecapMakan(0);
+    setRecapLainnya(0);
+    setRecapNote('');
   }
 
   function resetFormForNextEntry() {
@@ -301,12 +425,16 @@ export function TransactionsTab({
       categoryId: txType === 'transfer' ? '' : categoryId,
       walletId: effectiveWalletId,
       note: note.trim(),
+      affectsWallet: effectiveAffectsWallet,
     };
 
     if (txType === 'transfer') {
       nextTx.toWalletId = effectiveToWalletId;
     } else if (txType === 'income' && dayStatus) {
       nextTx.dayStatus = dayStatus;
+    }
+    if (editingTx?.targetId) {
+      nextTx.targetId = editingTx.targetId;
     }
 
     if (editingTx) {
@@ -321,6 +449,7 @@ export function TransactionsTab({
   }
 
   function handleEditTx(tx: Transaction) {
+    setEntryMode('manual');
     setEditingTx(tx);
     setActivePresetId(null);
     setTxType(tx.type);
@@ -332,9 +461,12 @@ export function TransactionsTab({
     setCategoryId(tx.categoryId);
     setNote(tx.note);
     setDayStatus(tx.dayStatus ?? '');
+    setAffectsWallet(tx.affectsWallet !== false);
     setFormError('');
     setSavedFeedback('');
-    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    requestAnimationFrame(() =>
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
   }
 
   function handleDeleteTx(txId: string) {
@@ -386,6 +518,272 @@ export function TransactionsTab({
         </span>
       </div>
 
+      {/* Entry Mode Switcher: Rekap Narik Harian vs Input Manual */}
+      <div
+        role="tablist"
+        aria-label="Mode pencatatan transaksi"
+        className="grid grid-cols-2 gap-1 rounded-2xl border border-stone-200/70 bg-white p-1 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={entryMode === 'recap'}
+          onClick={() => {
+            setEntryMode('recap');
+            setEditingTx(null);
+          }}
+          className={`rounded-xl py-2 text-xs font-semibold transition active:scale-[0.98] ${
+            entryMode === 'recap'
+              ? 'bg-[#C2410C] text-white shadow-xs'
+              : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+          }`}
+        >
+          Rekap Narik Harian
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={entryMode === 'manual'}
+          onClick={() => setEntryMode('manual')}
+          className={`rounded-xl py-2 text-xs font-semibold transition active:scale-[0.98] ${
+            entryMode === 'manual'
+              ? 'bg-[#C2410C] text-white shadow-xs'
+              : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+          }`}
+        >
+          Input Manual
+        </button>
+      </div>
+
+      {/* Mode 1: Rekap Narik Harian (Pendapatan Bersih vs Pendapatan Kotor) */}
+      {entryMode === 'recap' && (
+        <form
+          onSubmit={handleRecapSubmit}
+          className="rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+              Rekap Harian
+            </h2>
+            <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+              Anti potong ganda
+            </span>
+          </div>
+
+          {/* Pilihan Mode Bersih vs Kotor */}
+          <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-stone-200/70 bg-stone-50/80 p-1 dark:border-stone-800 dark:bg-[#161311]">
+            <button
+              type="button"
+              onClick={() => setRecapIncomeMode('net')}
+              className={`rounded-lg py-2 text-xs font-semibold transition ${
+                recapIncomeMode === 'net'
+                  ? 'bg-[#C2410C] text-white shadow-xs'
+                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
+              }`}
+            >
+              Pendapatan Bersih
+            </button>
+            <button
+              type="button"
+              onClick={() => setRecapIncomeMode('gross')}
+              className={`rounded-lg py-2 text-xs font-semibold transition ${
+                recapIncomeMode === 'gross'
+                  ? 'bg-[#C2410C] text-white shadow-xs'
+                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
+              }`}
+            >
+              Pendapatan Kotor
+            </button>
+          </div>
+
+          <p className="mt-2 rounded-xl bg-stone-50/80 px-3 py-2 text-[11px] leading-relaxed text-stone-600 dark:bg-[#161311] dark:text-stone-300">
+            {recapIncomeMode === 'net'
+              ? 'Mode Bersih: masukkan uang sisa bersih yang kamu sisihkan (default ke Bank Jago). Rincian pengeluaran di bawah hanya dicatat untuk Analisa — tidak memotong dana bersih lagi.'
+              : 'Mode Kotor: masukkan total narik kotor. Pengeluaran operasional di bawah otomatis dikurangkan dari pemasukan kotor.'}
+          </p>
+
+          <div className="mt-3.5 space-y-3.5">
+            <div>
+              <label
+                htmlFor="recap-amount"
+                className="block text-xs font-medium text-stone-500 dark:text-stone-400"
+              >
+                {recapIncomeMode === 'net' ? 'Dana Bersih Disisihkan' : 'Total Pemasukan Kotor'}
+              </label>
+              <div className="relative mt-1">
+                <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-semibold text-stone-400">
+                  Rp
+                </span>
+                <input
+                  id="recap-amount"
+                  type="text"
+                  inputMode="numeric"
+                  value={formatInputRupiah(recapAmount)}
+                  onChange={(e) => {
+                    setRecapAmount(parseRupiahInput(e.target.value));
+                    setRecapError('');
+                  }}
+                  placeholder="0"
+                  className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-3 pr-4 pl-11 text-2xl font-bold text-emerald-600 placeholder:text-stone-400/70 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-emerald-400"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="recap-date"
+                  className="block text-xs font-medium text-stone-500 dark:text-stone-400"
+                >
+                  Tanggal
+                </label>
+                <input
+                  id="recap-date"
+                  type="date"
+                  value={recapDate}
+                  onChange={(e) => setRecapDate(e.target.value)}
+                  className="tabular-nums mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                />
+              </div>
+              <div className="min-w-0">
+                <label
+                  htmlFor="recap-status"
+                  className="block text-xs font-medium text-stone-500 dark:text-stone-400"
+                >
+                  Status Hari
+                </label>
+                <select
+                  id="recap-status"
+                  value={recapDayStatus}
+                  onChange={(e) => setRecapDayStatus(e.target.value as DayStatus)}
+                  className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                >
+                  {DAY_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="recap-wallet"
+                className="block text-xs font-medium text-stone-500 dark:text-stone-400"
+              >
+                Masuk ke Dompet
+              </label>
+              <select
+                id="recap-wallet"
+                value={effectiveRecapWalletId}
+                onChange={(e) => setRecapWalletId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-xs font-semibold text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+              >
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} {isPrimaryVaultWallet(w.id) ? '(Terintegrasi Target)' : '(Data)'} —{' '}
+                    {formatRupiah(w.balance)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Rincian Pengeluaran Operasional */}
+            <div className="space-y-2 rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 dark:border-stone-800 dark:bg-[#161311]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#1C1917] dark:text-stone-200">
+                  Pengeluaran Hari Ini (Opsional)
+                </span>
+                <span className="rounded bg-stone-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600 dark:bg-stone-800 dark:text-stone-300">
+                  {recapIncomeMode === 'net' ? 'Untuk Analisa Saja' : 'Potong Kotor'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'recap-bensin', label: 'Bensin', value: recapBensin, setter: setRecapBensin },
+                    { id: 'recap-makan', label: 'Makan', value: recapMakan, setter: setRecapMakan },
+                    { id: 'recap-lain', label: 'Lainnya', value: recapLainnya, setter: setRecapLainnya },
+                  ] as const
+                ).map((field) => (
+                  <div key={field.id} className="min-w-0">
+                    <label
+                      htmlFor={field.id}
+                      className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                    >
+                      {field.label}
+                    </label>
+                    <input
+                      id={field.id}
+                      type="text"
+                      inputMode="numeric"
+                      value={formatInputRupiah(field.value)}
+                      onChange={(e) => field.setter(parseRupiahInput(e.target.value))}
+                      placeholder="0"
+                      className="tabular-nums mt-1 w-full rounded-lg border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-semibold text-[#1C1917] dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={recapNote}
+              onChange={(e) => setRecapNote(e.target.value)}
+              placeholder="Catatan hari ini (opsional)"
+              className="w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+            />
+
+            {/* Live Preview */}
+            {(recapAmount > 0 || recapBensin + recapMakan + recapLainnya > 0) && (
+              <div className="rounded-xl bg-[#FFF7ED]/80 px-3 py-2 text-[11px] font-medium text-[#9A3412] dark:bg-orange-950/40 dark:text-orange-200">
+                {recapIncomeMode === 'net' ? (
+                  <>
+                    {isPrimaryVaultWallet(effectiveRecapWalletId)
+                      ? `Bank Jago bertambah +${formatRupiah(recapAmount)}`
+                      : `Tercatat ${formatRupiah(recapAmount)} (saldo dompet non-Jago tidak berubah otomatis)`}
+                    {recapBensin + recapMakan + recapLainnya > 0
+                      ? ` · Pengeluaran analisa ${formatRupiah(recapBensin + recapMakan + recapLainnya)} (est. kotor ${formatRupiah(recapAmount + recapBensin + recapMakan + recapLainnya)})`
+                      : ''}
+                  </>
+                ) : (
+                  <>
+                    Kotor {formatRupiah(recapAmount)} − Keluar{' '}
+                    {formatRupiah(recapBensin + recapMakan + recapLainnya)} = Bersih{' '}
+                    <strong>
+                      {formatRupiah(recapAmount - (recapBensin + recapMakan + recapLainnya))}
+                    </strong>
+                  </>
+                )}
+              </div>
+            )}
+
+            {recapError && (
+              <p className="text-xs font-medium text-red-600 dark:text-red-400">{recapError}</p>
+            )}
+
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
+            >
+              Simpan Rekap Harian
+            </button>
+
+            {savedFeedback && (
+              <p role="status" className="text-center text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                ✓ {savedFeedback}
+              </p>
+            )}
+          </div>
+        </form>
+      )}
+
+      {/* Mode 2: Quick Presets + Manual Form */}
+      {entryMode === 'manual' && (
+        <>
       {/* Quick Preset 1-Tap Bar */}
       <section aria-label="Preset Cepat 1-Tap">
         <h2 className="text-xs font-medium text-stone-500 dark:text-stone-400">
@@ -530,6 +928,9 @@ export function TransactionsTab({
                 onChange={(e) => {
                   const nextFrom = e.target.value;
                   setWalletId(nextFrom);
+                  if (!editingTx) {
+                    setAffectsWallet(defaultAffectsWalletFor(txType, nextFrom));
+                  }
                   if (txType === 'transfer' && nextFrom === effectiveToWalletId) {
                     setToWalletId(findOtherWallet(wallets, nextFrom));
                   }
@@ -572,6 +973,47 @@ export function TransactionsTab({
               </div>
             )}
           </div>
+
+          {/* Bank Jago Vault Guard & Non-Jago Sync Option */}
+          {txType === 'transfer' && isPrimaryVaultWallet(effectiveWalletId) && (
+            <p className="rounded-xl border border-amber-300/80 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <strong>Mode Darurat:</strong> Mengalihkan dana dari Bank Jago (Brankas Target) ke
+              dompet lain.
+            </p>
+          )}
+
+          {txType !== 'transfer' && (
+            <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+              {isPrimaryVaultWallet(effectiveWalletId) && txType === 'expense' && (
+                <p className="mb-2 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                  Bank Jago khusus Brankas Target. Untuk bayar target gunakan Tab Target; aktifkan
+                  di bawah hanya jika pengeluaran darurat.
+                </p>
+              )}
+              <label className="flex items-start gap-2 text-xs text-[#1C1917] dark:text-stone-200">
+                <input
+                  type="checkbox"
+                  checked={affectsWallet}
+                  onChange={(e) => setAffectsWallet(e.target.checked)}
+                  className="mt-0.5 accent-[#C2410C]"
+                />
+                <span>
+                  <strong className="font-semibold">
+                    {isPrimaryVaultWallet(effectiveWalletId)
+                      ? txType === 'expense'
+                        ? 'Konfirmasi potong saldo Bank Jago (Darurat)'
+                        : 'Tambahkan langsung ke saldo Bank Jago'
+                      : 'Ikut ubah saldo dompet ini otomatis'}
+                  </strong>
+                  <span className="mt-0.5 block text-[11px] text-stone-500 dark:text-stone-400">
+                    {affectsWallet
+                      ? 'Saldo dompet langsung berubah saat transaksi disimpan.'
+                      : 'Catat untuk Riwayat & Analisa saja — saldo dompet tidak dipotong/ditambah lagi.'}
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
 
           {/* Gentle low-balance clamp warning */}
           {clampCheck.clamped && (
@@ -700,6 +1142,8 @@ export function TransactionsTab({
           )}
         </div>
       </form>
+        </>
+      )}
 
       {/* Riwayat Keseluruhan */}
       <section aria-label="Riwayat Transaksi" className="space-y-3">
@@ -940,6 +1384,16 @@ export function TransactionsTab({
                                   {tx.dayStatus && (
                                     <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-medium text-stone-600 dark:bg-stone-800 dark:text-stone-300">
                                       {tx.dayStatus}
+                                    </span>
+                                  )}
+                                  {tx.targetId && (
+                                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                      Target
+                                    </span>
+                                  )}
+                                  {tx.affectsWallet === false && (
+                                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500 dark:bg-stone-800 dark:text-stone-400">
+                                      Analisa
                                     </span>
                                   )}
                                 </div>

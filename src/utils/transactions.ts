@@ -200,10 +200,10 @@ export function summarizeFilteredTransactions(
 
 export function willClampWalletBalance(
   wallets: readonly Wallet[],
-  draft: Pick<Transaction, 'type' | 'amount' | 'walletId'>,
+  draft: Pick<Transaction, 'type' | 'amount' | 'walletId' | 'affectsWallet'>,
   editingOldTx?: Transaction | null,
 ): ClampCheckResult {
-  if (draft.type === 'income' || draft.amount <= 0) {
+  if (draft.affectsWallet === false || draft.type === 'income' || draft.amount <= 0) {
     return { clamped: false, walletName: '', available: 0, shortage: 0 };
   }
 

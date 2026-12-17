@@ -10,6 +10,7 @@ import {
   type Wallet,
 } from '../types';
 import {
+  addBatchTransactionsWithWalletSync,
   addTransactionWithWalletSync,
   adjustWalletBalance,
   applyTransactionToWallets,
@@ -21,6 +22,7 @@ import {
   calculateWalletReconciliation,
   deleteTransactionWithWalletSync,
   formatRupiah,
+  getVaultBalances,
   revertTransactionFromWallets,
   updateTransactionWithWalletSync,
 } from './finance';
@@ -530,5 +532,89 @@ describe('v2 categories, transactions, wallet sync & merintis progress', () => {
     expect(done.isCompleted).toBe(true);
     expect(done.remainingDays).toBe(0);
     expect(done.progressPercent).toBe(100);
+  });
+
+  it('splits Bank Jago vault vs outside wallets and drives target summary from Bank Jago', () => {
+    const wallets: Wallet[] = [
+      { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 216000, note: '', updatedAt: '' },
+      { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 5000, note: '', updatedAt: '' },
+      { id: 'seabank', name: 'SeaBank', group: 'Operasional & Transit', balance: 113000, note: '', updatedAt: '' },
+      { id: 'dana', name: 'DANA', group: 'E-Wallet Lain', balance: 9000, note: '', updatedAt: '' },
+    ];
+    const vault = getVaultBalances(wallets);
+    expect(vault.vaultBalance).toBe(5000);
+    expect(vault.outsideBalance).toBe(338000);
+    expect(vault.totalNetWorth).toBe(343000);
+
+    const summary = calculateFinanceSummary({
+      settings: { dailyTarget: 100000 },
+      wallets,
+      targets: [
+        makeTarget({ id: 't1', order: 1, amount: 96000, executed: true, executedAt: '2026-12-16' }),
+        makeTarget({ id: 't2', order: 2, amount: 800000, executed: false }),
+      ],
+      transactions: [],
+    });
+    expect(summary.availableBalance).toBe(5000);
+    expect(summary.totalExecutedTargets).toBe(96000);
+    expect(summary.overallProgressPercent).toBe(11);
+  });
+
+  it('respects affectsWallet=false in net recap batch and excludes targetId expenses from operational spend', () => {
+    const wallets: Wallet[] = [
+      { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 5000, note: '', updatedAt: '' },
+      { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 200000, note: '', updatedAt: '' },
+    ];
+    const batch: Transaction[] = [
+      {
+        id: 'tx-net',
+        type: 'income',
+        amount: 120000,
+        date: '2026-12-17',
+        time: '20:00',
+        categoryId: 'cat-shopee',
+        walletId: 'jago',
+        note: 'Rekap bersih',
+        dayStatus: 'Narik',
+        affectsWallet: true,
+      },
+      {
+        id: 'tx-ops-record-only',
+        type: 'expense',
+        amount: 25000,
+        date: '2026-12-17',
+        time: '20:00',
+        categoryId: 'cat-operational',
+        walletId: 'cash',
+        note: 'Bensin',
+        affectsWallet: false,
+      },
+      {
+        id: 'tx-target-payoff',
+        type: 'expense',
+        amount: 96000,
+        date: '2026-12-17',
+        time: '20:05',
+        categoryId: 'cat-bills',
+        walletId: 'jago',
+        note: 'Selesai target',
+        affectsWallet: true,
+        targetId: 't-1',
+      },
+    ];
+
+    const synced = addBatchTransactionsWithWalletSync(
+      { transactions: [], wallets },
+      batch,
+      '2026-12-17T20:05:00+07:00',
+    );
+    // Jago: 5k + 120k - 96k = 29k; Cash untouched (200k) because affectsWallet=false
+    expect(synced.wallets.find((w) => w.id === 'jago')?.balance).toBe(29000);
+    expect(synced.wallets.find((w) => w.id === 'cash')?.balance).toBe(200000);
+
+    // Operational expense summary counts Bensin (25k), excludes target payoff (96k)
+    const txSummary = calculateTransactionSummary(synced.transactions);
+    expect(txSummary.totalExpense).toBe(25000);
+    expect(txSummary.routineExpense).toBe(25000);
   });
 });

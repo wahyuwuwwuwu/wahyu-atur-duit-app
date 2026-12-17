@@ -253,7 +253,7 @@ describe('v1 -> v2 automatic migration (lossless & zero wallet double-counting)'
     expect(migrated.transactions).toHaveLength(4);
     expect(validateAppData(migrated).ok).toBe(true);
 
-    // Finance summary MUST match v1 totals identically
+    // Cashflow metrics match v1 totals identically, while availableBalance now tracks Bank Jago vault (500k)
     const v1Summary = calculateFinanceSummary({
       settings: LEGACY_V1_PAYLOAD.settings,
       targets: LEGACY_V1_PAYLOAD.targets,
@@ -261,7 +261,11 @@ describe('v1 -> v2 automatic migration (lossless & zero wallet double-counting)'
       unexpectedExpenses: LEGACY_V1_PAYLOAD.unexpectedExpenses,
     });
     const v2Summary = calculateFinanceSummary(migrated);
-    expect(v2Summary).toEqual(v1Summary);
+    expect(v2Summary).toEqual({
+      ...v1Summary,
+      availableBalance: 500000,
+      overallProgressPercent: 63,
+    });
   });
 
   it('auto-migrates v1 stored in localStorage via loadAppDataWithStatus', () => {
@@ -588,6 +592,37 @@ describe('validateAppData v2 & JSON import/export', () => {
     const badShape = structuredClone(withNotif);
     (badShape.settings as unknown as Record<string, unknown>).notifications = 'invalid';
     expect(validateAppData(badShape).ok).toBe(false);
+  });
+
+  it('accepts optional target vault fields and transaction affectsWallet/targetId cleanly', () => {
+    const payload = structuredClone(SCHEMA_V2_PAYLOAD);
+    payload.targets[0].note = 'Bayar VA';
+    payload.targets[0].paidFromVault = true;
+    payload.targets[0].actualPaidAmount = 790000;
+    payload.transactions[1].affectsWallet = false;
+    payload.transactions[1].targetId = 't-1';
+
+    const res = validateAppData(payload);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.targets[0]).toMatchObject({
+        note: 'Bayar VA',
+        paidFromVault: true,
+        actualPaidAmount: 790000,
+      });
+      expect(res.data.transactions[1]).toMatchObject({
+        affectsWallet: false,
+        targetId: 't-1',
+      });
+    }
+
+    const badAffects = structuredClone(payload);
+    (badAffects.transactions[1] as unknown as Record<string, unknown>).affectsWallet = 'no';
+    expect(validateAppData(badAffects).ok).toBe(false);
+
+    const badPaidAmount = structuredClone(payload);
+    badPaidAmount.targets[0].actualPaidAmount = -100;
+    expect(validateAppData(badPaidAmount).ok).toBe(false);
   });
 });
 

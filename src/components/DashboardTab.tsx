@@ -2,15 +2,14 @@ import { useMemo, useState } from 'react';
 import type {
   AppData,
   FinanceSummary,
-  ReconciliationStatus,
   TargetAllocationStatus,
 } from '../types';
 import { buildDailyTrendSeries, getNearestActiveTargets } from '../utils/dashboard';
 import {
   calculateMerintisProgress,
   calculateTargetWaterfall,
-  calculateWalletReconciliation,
   formatRupiah,
+  getVaultBalances,
 } from '../utils/finance';
 import { formatIndonesianDate } from '../utils/journal';
 import type { TabId } from '../utils/navigation';
@@ -21,29 +20,6 @@ interface DashboardTabProps {
   today: string;
   onNavigate: (tab: TabId) => void;
   onOpenSettings: () => void;
-}
-
-function walletBadgeMeta(status: ReconciliationStatus, diff: number): {
-  label: string;
-  className: string;
-} {
-  switch (status) {
-    case 'KLOP':
-      return {
-        label: 'Klop',
-        className: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
-      };
-    case 'LEBIH':
-      return {
-        label: `Lebih ${formatRupiah(diff)}`,
-        className: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
-      };
-    case 'BOCOR':
-      return {
-        label: `Bocor ${formatRupiah(Math.abs(diff))}`,
-        className: 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300',
-      };
-  }
 }
 
 function targetStatusMeta(status: TargetAllocationStatus): {
@@ -113,14 +89,11 @@ export function DashboardTab({
     return { income, expense, net: income - expense, txCount, isWorkToday };
   }, [data.transactions, today]);
 
-  const reconciliation = useMemo(
-    () => calculateWalletReconciliation(data.wallets, summary.availableBalance),
-    [data.wallets, summary.availableBalance],
-  );
+  const vault = useMemo(() => getVaultBalances(data.wallets), [data.wallets]);
 
   const waterfall = useMemo(
-    () => calculateTargetWaterfall(data.targets, summary.availableBalance),
-    [data.targets, summary.availableBalance],
+    () => calculateTargetWaterfall(data.targets, vault.vaultBalance),
+    [data.targets, vault.vaultBalance],
   );
 
   const { items: nearestTargets, isFallbackQueue } = useMemo(
@@ -164,8 +137,6 @@ export function DashboardTab({
     trendSeries.find((p) => p.date === selectedDate) ??
     trendSeries[trendSeries.length - 1] ??
     null;
-
-  const walletBadge = walletBadgeMeta(reconciliation.status, reconciliation.diff);
 
   return (
     <div className="space-y-5">
@@ -251,25 +222,37 @@ export function DashboardTab({
         </div>
       </section>
 
-      {/* Hero Card — Saldo Tersedia */}
+      {/* Hero Card — Saldo Target (Bank Jago) & Total Net Worth Sampingan */}
       <section className="rounded-2xl bg-gradient-to-br from-[#EA580C] via-[#C2410C] to-[#9A3412] p-4 text-white shadow-sm dark:from-[#C2410C] dark:via-[#9A3412] dark:to-[#29211C]">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-medium text-orange-100">Saldo Tersedia</p>
-            <p className="tabular-nums mt-1 text-3xl font-bold tracking-tight">
-              {formatRupiah(summary.availableBalance)}
-            </p>
-          </div>
+        <div className="grid grid-cols-2 items-stretch gap-2.5">
           <button
             type="button"
-            onClick={() => onNavigate('transaksi')}
-            className="shrink-0 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/25 active:scale-[0.98]"
+            onClick={() => onNavigate('target')}
+            className="min-w-0 rounded-xl bg-white/12 p-3 text-left backdrop-blur transition hover:bg-white/20 active:scale-[0.98]"
           >
-            + Catat
+            <p className="text-[11px] font-medium text-orange-100">Saldo Target (Jago)</p>
+            <p className="tabular-nums mt-1 truncate text-xl font-bold tracking-tight">
+              {formatRupiah(vault.vaultBalance)}
+            </p>
+            <p className="mt-0.5 text-[10px] text-orange-100/85">Terintegrasi target</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('dompet')}
+            className="min-w-0 rounded-xl bg-white/12 p-3 text-left backdrop-blur transition hover:bg-white/20 active:scale-[0.98]"
+          >
+            <p className="text-[11px] font-medium text-orange-100">Total Net Worth</p>
+            <p className="tabular-nums mt-1 truncate text-xl font-bold tracking-tight">
+              {formatRupiah(vault.totalNetWorth)}
+            </p>
+            <p className="mt-0.5 text-[10px] text-orange-100/85">
+              Semua {data.wallets.length} dompet
+            </p>
           </button>
         </div>
 
-        <div className="mt-4">
+        <div className="mt-3.5">
           <div className="flex items-center justify-between text-xs text-orange-100">
             <span>Progres Target</span>
             <span className="tabular-nums font-semibold text-white">
@@ -284,12 +267,31 @@ export function DashboardTab({
           </div>
           <div className="mt-2 flex items-center justify-between text-xs text-orange-100/90">
             <span className="tabular-nums">
-              Terkumpul {formatRupiah(summary.totalNetCollected)}
+              Selesai + Jago {formatRupiah(summary.totalExecutedTargets + vault.vaultBalance)}
             </span>
             <span className="tabular-nums">
               Target {formatRupiah(summary.totalTargetsAmount)}
             </span>
           </div>
+        </div>
+
+        {/* Saldo Di Luar Target Reminder */}
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-black/15 px-3 py-2 text-xs">
+          <div className="min-w-0">
+            <span className="tabular-nums font-semibold text-white">
+              Di Luar Target: {formatRupiah(vault.outsideBalance)}
+            </span>
+            <span className="block text-[10px] text-orange-100/90">
+              Kalau tidak mendesak, langsung masukkan ke Bank Jago
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('dompet')}
+            className="shrink-0 rounded-lg bg-white/20 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/30 active:scale-[0.98]"
+          >
+            Setor →
+          </button>
         </div>
       </section>
 
@@ -397,7 +399,7 @@ export function DashboardTab({
 
         <button
           type="button"
-          onClick={() => onNavigate('dompet')}
+          onClick={() => onNavigate('analisa')}
           className="flex flex-col justify-between rounded-2xl border border-stone-200/70 bg-white p-4 text-left shadow-xs transition hover:border-stone-300 active:scale-[0.98] dark:border-stone-800 dark:bg-[#1F1B18] dark:hover:border-stone-700"
         >
           <p className="text-xs text-stone-500 dark:text-stone-400">
@@ -406,13 +408,9 @@ export function DashboardTab({
           <p className="tabular-nums mt-1.5 text-base font-bold text-red-600 dark:text-red-400">
             {formatRupiah(summary.totalExpense)}
           </p>
-          <div className="mt-1">
-            <span
-              className={`tabular-nums inline-block rounded-md px-1.5 py-0.5 text-[11px] font-medium ${walletBadge.className}`}
-            >
-              {walletBadge.label}
-            </span>
-          </div>
+          <p className="tabular-nums mt-1 text-xs text-stone-500 dark:text-stone-400">
+            Rutin {formatRupiah(summary.totalRoutineExpense)}
+          </p>
         </button>
       </section>
 

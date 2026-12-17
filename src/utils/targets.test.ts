@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { FinancialTarget } from '../types';
+import type { FinancialTarget, Wallet } from '../types';
 import {
+  completeTargetWithVaultSync,
   deleteTarget,
   moveTargetOrder,
   normalizeTargetOrders,
   toggleTargetExecuted,
+  undoTargetWithVaultSync,
   upsertTarget,
 } from './targets';
 
@@ -126,5 +128,84 @@ describe('target management helpers', () => {
       imageDataUrl: undefined,
     });
     expect('imageDataUrl' in removed[0]).toBe(false);
+  });
+
+  it('keeps existing priority when editing with order 0 and saves optional note', () => {
+    const edited = upsertTarget(SAMPLE_TARGETS, {
+      id: 't-2',
+      name: 'SPinjam 19 Edited',
+      deadline: '19 Des',
+      amount: 96000,
+      order: 0,
+      note: 'Bayar lewat VA',
+    });
+    expect(edited.map((t) => [t.id, t.order])).toEqual([
+      ['t-1', 1],
+      ['t-2', 2],
+      ['t-3', 3],
+    ]);
+    expect(edited[1].note).toBe('Bayar lewat VA');
+  });
+
+  it('completes and undoes a target with Bank Jago vault deduction & rollback', () => {
+    const wallets: Wallet[] = [
+      { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 500000, note: '', updatedAt: '' },
+      { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 100000, note: '', updatedAt: '' },
+    ];
+
+    const completed = completeTargetWithVaultSync(
+      { targets: SAMPLE_TARGETS, wallets, transactions: [] },
+      {
+        targetId: 't-2',
+        executedDate: '2026-12-17',
+        executedTime: '19:30',
+        actualAmount: 95000,
+        deductFromVault: true,
+        updatedAt: '2026-12-17T19:30:00+07:00',
+      },
+    );
+    expect(completed.deductedAmount).toBe(95000);
+    expect(completed.wallets.find((w) => w.id === 'jago')?.balance).toBe(405000);
+    expect(completed.transactions).toHaveLength(1);
+    expect(completed.transactions[0].targetId).toBe('t-2');
+    const doneTarget = completed.targets.find((t) => t.id === 't-2');
+    expect(doneTarget?.executed).toBe(true);
+    expect(doneTarget?.paidFromVault).toBe(true);
+    expect(doneTarget?.actualPaidAmount).toBe(95000);
+
+    // Undo refunds Bank Jago and cleans up linked transaction
+    const undone = undoTargetWithVaultSync(
+      {
+        targets: completed.targets,
+        wallets: completed.wallets,
+        transactions: completed.transactions,
+      },
+      {
+        targetId: 't-2',
+        refundToVault: true,
+        updatedAt: '2026-12-17T19:35:00+07:00',
+      },
+    );
+    expect(undone.refundedAmount).toBe(95000);
+    expect(undone.wallets.find((w) => w.id === 'jago')?.balance).toBe(500000);
+    expect(undone.transactions).toHaveLength(0);
+    expect(undone.targets.find((t) => t.id === 't-2')?.executed).toBe(false);
+
+    // Complete without deducting from Bank Jago leaves vault untouched
+    const markOnly = completeTargetWithVaultSync(
+      { targets: SAMPLE_TARGETS, wallets, transactions: [] },
+      {
+        targetId: 't-2',
+        executedDate: '2026-12-17',
+        executedTime: '19:40',
+        deductFromVault: false,
+        updatedAt: '2026-12-17T19:40:00+07:00',
+      },
+    );
+    expect(markOnly.deductedAmount).toBe(0);
+    expect(markOnly.wallets.find((w) => w.id === 'jago')?.balance).toBe(500000);
+    expect(markOnly.transactions).toHaveLength(0);
+    expect(markOnly.targets.find((t) => t.id === 't-2')?.executed).toBe(true);
+    expect(markOnly.targets.find((t) => t.id === 't-2')?.paidFromVault).toBe(false);
   });
 });

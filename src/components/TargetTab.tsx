@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type {
   FinancialTarget,
   FinanceSummary,
@@ -7,11 +7,17 @@ import type {
 } from '../types';
 import { calculateTargetWaterfall, formatRupiah } from '../utils/finance';
 import { compressTargetImage, estimateDataUrlBytes } from '../utils/image';
-import { formatIndonesianDate, formatInputRupiah, parseRupiahInput } from '../utils/journal';
+import {
+  formatIndonesianDate,
+  formatInputRupiah,
+  parseRupiahInput,
+} from '../utils/journal';
 import type { TargetInput } from '../utils/targets';
+import { getCurrentTimeHHMM } from '../utils/transactions';
 import {
   ChevronDownIcon,
   ChevronUpIcon,
+  CloseIcon,
   ImageIcon,
   LayoutGridIcon,
   LayoutListIcon,
@@ -21,12 +27,22 @@ import {
 } from './Icons';
 
 interface TargetTabProps {
+  today: string;
+  dailyTarget: number;
+  vaultBalance: number;
   targets: readonly FinancialTarget[];
   summary: FinanceSummary;
   targetLayout: TargetLayout;
   onChangeTargetLayout: (layout: TargetLayout) => void;
   onUpsertTarget: (input: TargetInput) => void;
-  onToggleExecuted: (targetId: string) => void;
+  onCompleteTarget: (options: {
+    targetId: string;
+    executedDate: string;
+    executedTime: string;
+    actualAmount: number;
+    deductFromVault: boolean;
+  }) => void;
+  onUndoTarget: (options: { targetId: string; refundToVault: boolean }) => void;
   onMoveOrder: (targetId: string, direction: 'up' | 'down') => void;
   onDeleteTarget: (targetId: string) => void;
 }
@@ -40,7 +56,7 @@ function statusMeta(status: TargetAllocationStatus): {
     case 'SELESAI':
       return {
         label: 'Selesai',
-        badgeClass: 'bg-white/95 text-emerald-700 dark:bg-[#1F1B18]/90 dark:text-emerald-400',
+        badgeClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
         barClass: 'bg-emerald-500',
       };
     case 'SIAP BAYAR':
@@ -52,105 +68,155 @@ function statusMeta(status: TargetAllocationStatus): {
     case 'PROSES':
       return {
         label: 'Proses',
-        badgeClass: 'bg-white/95 text-[#C2410C] dark:bg-[#1F1B18]/90 dark:text-[#FB923C]',
+        badgeClass: 'bg-[#FFF7ED] text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]',
         barClass: 'bg-[#F97316] dark:bg-[#FB923C]',
       };
     case 'ANTRI':
       return {
         label: 'Antri',
-        badgeClass: 'bg-white/90 text-stone-600 dark:bg-[#1F1B18]/90 dark:text-stone-300',
+        badgeClass: 'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300',
         barClass: 'bg-stone-300 dark:bg-stone-600',
       };
     case 'NONAKTIF':
       return {
         label: 'Nonaktif',
-        badgeClass: 'bg-white/85 text-stone-500 dark:bg-[#1F1B18]/85 dark:text-stone-400',
+        badgeClass: 'bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-400',
         barClass: 'bg-stone-200 dark:bg-stone-700',
       };
   }
 }
 
 export function TargetTab({
+  today,
+  dailyTarget,
+  vaultBalance,
   targets,
   summary,
   targetLayout,
   onChangeTargetLayout,
   onUpsertTarget,
-  onToggleExecuted,
+  onCompleteTarget,
+  onUndoTarget,
   onMoveOrder,
   onDeleteTarget,
 }: TargetTabProps) {
-  const formRef = useRef<HTMLFormElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
+  const [viewTab, setViewTab] = useState<'active' | 'completed'>('active');
+
+  // Add / Edit modal state
   const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | undefined>(undefined);
+  const [editingTarget, setEditingTarget] = useState<FinancialTarget | null>(null);
   const [name, setName] = useState('');
   const [deadline, setDeadline] = useState('');
   const [amount, setAmount] = useState(0);
   const [order, setOrder] = useState(1);
+  const [note, setNote] = useState('');
+  const [executedDateEdit, setExecutedDateEdit] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | undefined>(undefined);
   const [imageProcessing, setImageProcessing] = useState(false);
   const [imageError, setImageError] = useState('');
   const [formError, setFormError] = useState('');
 
-  const [confirmToggleId, setConfirmToggleId] = useState<string | null>(null);
+  // Complete target modal state
+  const [completingTarget, setCompletingTarget] = useState<FinancialTarget | null>(null);
+  const [completeAmount, setCompleteAmount] = useState(0);
+  const [completeDate, setCompleteDate] = useState(today);
+  const [deductFromVault, setDeductFromVault] = useState(true);
+
+  // Undo & delete confirmations
+  const [confirmUndoId, setConfirmUndoId] = useState<string | null>(null);
+  const [refundOnUndo, setRefundOnUndo] = useState(true);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
+
+  useEffect(() => {
+    if (!formOpen && !completingTarget) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (completingTarget) setCompletingTarget(null);
+        else if (formOpen) closeForm();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [formOpen, completingTarget]);
 
   const waterfall = useMemo(
-    () => calculateTargetWaterfall(targets, summary.availableBalance),
-    [targets, summary.availableBalance],
+    () => calculateTargetWaterfall(targets, vaultBalance),
+    [targets, vaultBalance],
   );
 
-  const completedCount = useMemo(
-    () => targets.filter((t) => t.executed).length,
-    [targets],
+  const activeItems = useMemo(
+    () => waterfall.filter((w) => !w.target.executed),
+    [waterfall],
   );
+
+  const completedItems = useMemo(
+    () =>
+      waterfall
+        .filter((w) => w.target.executed)
+        .sort((a, b) => (b.target.executedAt ?? '').localeCompare(a.target.executedAt ?? '')),
+    [waterfall],
+  );
+
+  const focusItem = activeItems[0] ?? null;
+  const queuedActiveItems = useMemo(() => activeItems.slice(1), [activeItems]);
 
   const readyCount = useMemo(
-    () => waterfall.filter((w) => w.status === 'SIAP BAYAR').length,
-    [waterfall],
+    () => activeItems.filter((w) => w.status === 'SIAP BAYAR').length,
+    [activeItems],
   );
 
   const isGrid = targetLayout === '2-col';
 
   function openAddForm() {
-    setEditingId(undefined);
+    setEditingTarget(null);
     setName('');
     setDeadline('');
     setAmount(0);
     setOrder(targets.length + 1);
+    setNote('');
+    setExecutedDateEdit('');
     setImageDataUrl(undefined);
     setImageError('');
     setFormError('');
     setFormOpen(true);
-    setConfirmToggleId(null);
     setConfirmDeleteId(null);
+    setConfirmUndoId(null);
   }
 
   function openEditForm(target: FinancialTarget) {
-    setEditingId(target.id);
+    setEditingTarget(target);
     setName(target.name);
     setDeadline(target.deadline);
     setAmount(target.amount);
     setOrder(target.order);
+    setNote(target.note ?? '');
+    setExecutedDateEdit(target.executedAt?.slice(0, 10) ?? '');
     setImageDataUrl(target.imageDataUrl);
     setImageError('');
     setFormError('');
     setFormOpen(true);
-    setConfirmToggleId(null);
     setConfirmDeleteId(null);
-    requestAnimationFrame(() => {
-      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    setConfirmUndoId(null);
   }
 
   function closeForm() {
     setFormOpen(false);
-    setEditingId(undefined);
+    setEditingTarget(null);
     setImageDataUrl(undefined);
     setImageError('');
     setFormError('');
+  }
+
+  function openCompleteModal(target: FinancialTarget) {
+    setCompletingTarget(target);
+    setCompleteAmount(target.amount);
+    setCompleteDate(today);
+    setDeductFromVault(vaultBalance >= target.amount && target.amount > 0);
+    setConfirmDeleteId(null);
+    setConfirmUndoId(null);
   }
 
   async function handleImagePick(e: ChangeEvent<HTMLInputElement>) {
@@ -170,26 +236,62 @@ export function TargetTab({
     setImageDataUrl(result.dataUrl);
   }
 
-  function handleSubmit(e: FormEvent) {
+  function handleSubmitForm(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
       setFormError('Nama target wajib diisi.');
       return;
     }
+    const resolvedOrder =
+      order > 0 ? order : editingTarget ? editingTarget.order : targets.length + 1;
+    const nextExecutedAt = editingTarget?.executed
+      ? executedDateEdit
+        ? `${executedDateEdit}T${editingTarget.executedAt?.slice(11, 16) || '12:00'}:00+07:00`
+        : editingTarget.executedAt
+      : undefined;
+
     onUpsertTarget({
-      id: editingId,
+      id: editingTarget?.id,
       name: name.trim(),
       deadline: deadline.trim(),
       amount,
-      order: order > 0 ? order : targets.length + 1,
+      order: resolvedOrder,
+      note: note.trim(),
       imageDataUrl,
+      executedAt: nextExecutedAt,
     });
+    setFeedback(
+      editingTarget ? `Target "${name.trim()}" diperbarui.` : `Target "${name.trim()}" ditambahkan.`,
+    );
     closeForm();
+  }
+
+  function handleConfirmComplete(e: FormEvent) {
+    e.preventDefault();
+    if (!completingTarget) return;
+    onCompleteTarget({
+      targetId: completingTarget.id,
+      executedDate: completeDate || today,
+      executedTime: getCurrentTimeHHMM(),
+      actualAmount: completeAmount,
+      deductFromVault,
+    });
+    setFeedback(
+      deductFromVault
+        ? `"${completingTarget.name}" selesai & saldo Bank Jago dipotong ${formatRupiah(completeAmount)}.`
+        : `"${completingTarget.name}" ditandai selesai (pindah ke Riwayat Tercapai).`,
+    );
+    setCompletingTarget(null);
   }
 
   const previewKb = imageDataUrl
     ? Math.max(1, Math.round(estimateDataUrlBytes(imageDataUrl) / 1024))
     : 0;
+
+  const focusEstimatedDays =
+    focusItem && focusItem.remaining > 0 && dailyTarget > 0
+      ? Math.ceil(focusItem.remaining / dailyTarget)
+      : 0;
 
   return (
     <div className="space-y-5">
@@ -208,627 +310,1014 @@ export function TargetTab({
         </button>
       </div>
 
-      {/* Pool & Overall Progress Summary */}
+      {/* Brankas Bank Jago Summary + Milestone Dots */}
       <section className="rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
-        <p className="text-xs text-stone-500 dark:text-stone-400">
-          Saldo Tersedia
-        </p>
-        <p
-          className={`tabular-nums mt-0.5 text-2xl font-bold tracking-tight ${
-            summary.availableBalance < 0
-              ? 'text-red-600 dark:text-red-400'
-              : 'text-[#C2410C] dark:text-[#FB923C]'
-          }`}
-        >
-          {formatRupiah(summary.availableBalance)}
-        </p>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              Brankas Target (Bank Jago)
+            </p>
+            <p className="tabular-nums mt-0.5 text-2xl font-bold tracking-tight text-[#C2410C] dark:text-[#FB923C]">
+              {formatRupiah(vaultBalance)}
+            </p>
+          </div>
+          <span className="tabular-nums rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-xs font-semibold text-[#C2410C] dark:bg-orange-950/50 dark:text-[#FB923C]">
+            {completedItems.length}/{targets.length} selesai
+          </span>
+        </div>
 
-        <div className="mt-3.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-stone-500 dark:text-stone-400">
-              {completedCount}/{targets.length} selesai
-              {readyCount > 0 ? ` · ${readyCount} siap bayar` : ''}
-            </span>
-            <span className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">
-              {summary.overallProgressPercent}%
-            </span>
-          </div>
-          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+        {/* Milestone Dots (Bulet-bulet Progres Target) */}
+        {waterfall.length > 0 && (
+          <div className="mt-3.5 rounded-xl bg-stone-50/80 p-3 dark:bg-[#161311]">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
+              <span className="font-medium">Peta Progres Target</span>
+              <span className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                {summary.overallProgressPercent}%
+              </span>
+            </div>
+
             <div
-              className="h-full rounded-full bg-[#F97316] transition-[width] duration-500 ease-out dark:bg-[#FB923C]"
-              style={{ width: `${summary.overallProgressPercent}%` }}
-            />
+              className="mt-2.5 flex flex-wrap items-center gap-2"
+              role="list"
+              aria-label="Titik progres target"
+            >
+              {waterfall.map((item) => {
+                const isDone = item.target.executed;
+                const isFocus = focusItem?.target.id === item.target.id;
+                const isReady = item.status === 'SIAP BAYAR';
+                return (
+                  <button
+                    key={item.target.id}
+                    type="button"
+                    role="listitem"
+                    onClick={() => setViewTab(isDone ? 'completed' : 'active')}
+                    title={`#${item.target.order} ${item.target.name} — ${isDone ? 'Selesai' : isFocus ? 'Fokus Saat Ini' : statusMeta(item.status).label}`}
+                    aria-label={`Target #${item.target.order} ${item.target.name}: ${isDone ? 'Selesai' : isFocus ? 'Fokus saat ini' : 'Antri'}`}
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold transition active:scale-95 ${
+                      isDone
+                        ? 'bg-emerald-500 text-white'
+                        : isFocus
+                          ? 'bg-[#F97316] text-white ring-3 ring-orange-200 dark:bg-[#FB923C] dark:ring-orange-900/70'
+                          : isReady
+                            ? 'bg-emerald-200 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200'
+                            : 'bg-stone-200 text-stone-500 dark:bg-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    {isDone ? '✓' : item.target.order}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-stone-500 dark:text-stone-400">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                Selesai ({completedItems.length})
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#F97316]" />
+                Fokus
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-stone-300 dark:bg-stone-600" />
+                Antri ({Math.max(0, activeItems.length - 1)})
+              </span>
+              {readyCount > 0 && (
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                  · {readyCount} siap bayar
+                </span>
+              )}
+            </div>
           </div>
-          <div className="mt-2 flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>
-              Dieksekusi{' '}
-              <strong className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-200">
-                {formatRupiah(summary.totalExecutedTargets)}
-              </strong>
-            </span>
-            <span>
-              Total{' '}
-              <strong className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-200">
-                {formatRupiah(summary.totalTargetsAmount)}
-              </strong>
-            </span>
-          </div>
+        )}
+
+        <div className="mt-3 flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
+          <span>
+            Tercapai{' '}
+            <strong className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-200">
+              {formatRupiah(summary.totalExecutedTargets)}
+            </strong>
+          </span>
+          <span>
+            Total{' '}
+            <strong className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-200">
+              {formatRupiah(summary.totalTargetsAmount)}
+            </strong>
+          </span>
         </div>
       </section>
 
-      {/* Add / Edit Target Form */}
-      {formOpen && (
-        <form
-          ref={formRef}
-          onSubmit={handleSubmit}
-          className="animate-tab-enter rounded-2xl border border-stone-200/70 bg-white p-4 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
+      {feedback && (
+        <p
+          role="status"
+          className="rounded-xl border border-emerald-200/80 bg-emerald-50/80 px-3 py-2 text-xs font-medium text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
         >
-          <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-            {editingId ? 'Edit Target' : 'Tambah Target'}
-          </h2>
+          ✓ {feedback}
+        </p>
+      )}
 
-          <div className="mt-3 space-y-3.5">
-            {/* Optional 16:9 Photo Upload */}
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                  Foto Target (16:9)
+      {/* 1 Highlight Card: Target Fokus Saat Ini */}
+      {focusItem && (
+        <section
+          aria-label="Target Sedang Dikejar"
+          className="overflow-hidden rounded-2xl border-2 border-[#F97316]/70 bg-white shadow-sm dark:border-[#FB923C]/60 dark:bg-[#1F1B18]"
+        >
+          <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#FFF7ED] to-white px-4 py-2 dark:from-orange-950/50 dark:to-[#1F1B18]">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-[#C2410C] uppercase dark:text-[#FB923C]">
+              <span className="h-2 w-2 rounded-full bg-[#F97316]" />
+              Target Sedang Dikejar · #{focusItem.target.order}
+            </span>
+            <span
+              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${statusMeta(focusItem.status).badgeClass}`}
+            >
+              {statusMeta(focusItem.status).label}
+            </span>
+          </div>
+
+          {focusItem.target.imageDataUrl && (
+            <div className="aspect-video w-full overflow-hidden bg-stone-100 dark:bg-[#161311]">
+              <img
+                src={focusItem.target.imageDataUrl}
+                alt={focusItem.target.name}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
+
+          <div className="p-4">
+            <h2 className="text-base font-bold tracking-tight text-[#1C1917] dark:text-stone-100">
+              {focusItem.target.name}
+            </h2>
+            <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+              {focusItem.target.deadline || 'Deadline fleksibel'}
+              {focusEstimatedDays > 0 ? ` · Est. ~${focusEstimatedDays} hari narik lagi` : ''}
+            </p>
+            {focusItem.target.note && (
+              <p className="mt-1.5 text-xs text-stone-600 dark:text-stone-300">
+                {focusItem.target.note}
+              </p>
+            )}
+
+            <div className="mt-3">
+              <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="tabular-nums font-bold text-[#1C1917] dark:text-stone-100">
+                  {formatRupiah(focusItem.allocated)}{' '}
+                  <span className="font-normal text-stone-500 dark:text-stone-400">
+                    / {formatRupiah(focusItem.target.amount)}
+                  </span>
                 </span>
-                {imageDataUrl && (
-                  <span className="tabular-nums text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                    ~{previewKb} KB
-                  </span>
-                )}
+                <span className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                  {focusItem.remaining > 0
+                    ? `Kurang ${formatRupiah(focusItem.remaining)}`
+                    : '100% Siap!'}
+                </span>
               </div>
-
-              {imageDataUrl ? (
-                <div className="mt-1.5 space-y-2">
-                  <div className="aspect-video w-full overflow-hidden rounded-xl border border-stone-200/70 bg-stone-50 dark:border-stone-800 dark:bg-[#161311]">
-                    <img
-                      src={imageDataUrl}
-                      alt="Pratinjau foto target"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={imageProcessing}
-                      onClick={() => imageInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200/70 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-[#1C1917] transition hover:bg-stone-100 active:scale-[0.98] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
-                    >
-                      <ImageIcon className="h-3.5 w-3.5" />
-                      Ganti
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImageDataUrl(undefined);
-                        setImageError('');
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 active:scale-[0.98] dark:text-red-400 dark:hover:bg-red-950/40"
-                    >
-                      <TrashIcon className="h-3.5 w-3.5" />
-                      Hapus
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={imageProcessing}
-                  onClick={() => imageInputRef.current?.click()}
-                  className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-3 py-3 text-xs font-medium text-stone-500 transition hover:border-[#F97316] hover:text-[#C2410C] active:scale-[0.98] dark:border-stone-700 dark:bg-[#161311] dark:text-stone-400 dark:hover:border-[#FB923C]"
-                >
-                  <ImageIcon className="h-4 w-4" />
-                  <span>{imageProcessing ? 'Mengompres foto...' : 'Pilih Foto (Opsional)'}</span>
-                </button>
-              )}
-
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleImagePick}
-                className="hidden"
-                aria-label="Upload foto target"
-              />
-
-              {imageError && (
-                <p role="alert" className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
-                  {imageError}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="target-name" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                Nama Target
-              </label>
-              <input
-                id="target-name"
-                type="text"
-                required
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setFormError('');
-                }}
-                placeholder="Mis. Iuran Motor April"
-                className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="min-w-0">
-                <label htmlFor="target-amount" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                  Nominal
-                </label>
-                <div className="relative mt-1">
-                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-medium text-stone-400">
-                    Rp
-                  </span>
-                  <input
-                    id="target-amount"
-                    type="text"
-                    inputMode="numeric"
-                    value={formatInputRupiah(amount)}
-                    onChange={(e) => setAmount(parseRupiahInput(e.target.value))}
-                    placeholder="0"
-                    className="tabular-nums w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 py-2 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
-                  />
-                </div>
-              </div>
-
-              <div className="min-w-0">
-                <label htmlFor="target-order" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                  Prioritas
-                </label>
-                <input
-                  id="target-order"
-                  type="text"
-                  inputMode="numeric"
-                  value={order === 0 ? '' : String(order)}
-                  onChange={(e) => setOrder(parseRupiahInput(e.target.value))}
-                  placeholder={String(targets.length + 1)}
-                  className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
+              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-500 ease-out ${statusMeta(focusItem.status).barClass}`}
+                  style={{ width: `${focusItem.progressPercent}%` }}
                 />
               </div>
             </div>
 
-            <div>
-              <label htmlFor="target-deadline" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                Deadline
-              </label>
-              <input
-                id="target-deadline"
-                type="text"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-                placeholder="Mis. Max 15 Apr"
-                className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
-              />
-            </div>
-
-            {formError && (
-              <p className="text-xs font-medium text-red-600 dark:text-red-400">{formError}</p>
-            )}
-
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-3 dark:border-stone-800">
               <button
                 type="button"
-                onClick={closeForm}
-                className="rounded-xl px-3.5 py-2 text-xs font-medium text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-300 dark:hover:bg-stone-800"
+                onClick={() => openCompleteModal(focusItem.target)}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition active:scale-[0.98] ${
+                  focusItem.status === 'SIAP BAYAR'
+                    ? 'bg-emerald-700 hover:bg-emerald-800'
+                    : 'bg-[#C2410C] hover:bg-[#9A3412]'
+                }`}
               >
-                Batal
+                Selesaikan Target
               </button>
-              <button
-                type="submit"
-                disabled={imageProcessing}
-                className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98] disabled:opacity-50"
-              >
-                {editingId ? 'Simpan' : 'Tambah Target'}
-              </button>
+
+              <div className="flex items-center gap-1">
+                {activeItems.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onMoveOrder(focusItem.target.id, 'down')}
+                    aria-label={`Turunkan urutan ${focusItem.target.name}`}
+                    className="rounded-lg border border-stone-200/70 p-1.5 text-stone-500 transition hover:bg-stone-100 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800"
+                  >
+                    <ChevronDownIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openEditForm(focusItem.target)}
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-600 transition hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                >
+                  Edit
+                </button>
+              </div>
             </div>
           </div>
-        </form>
+        </section>
       )}
 
-      {/* List Header + 1 Kotak / 2 Kotak Layout Toggle */}
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-          Daftar Target <span className="tabular-nums font-normal text-stone-500 dark:text-stone-400">({targets.length})</span>
-        </h2>
-
+      {/* Switcher: Target Aktif vs Riwayat Tercapai (+ Layout Toggle on Aktif) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          role="group"
-          aria-label="Tampilan kartu target"
+          role="tablist"
+          aria-label="Filter status target"
           className="inline-flex rounded-xl border border-stone-200/70 bg-white p-0.5 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
         >
           <button
             type="button"
-            onClick={() => onChangeTargetLayout('1-col')}
-            aria-pressed={!isGrid}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] ${
-              !isGrid
+            role="tab"
+            aria-selected={viewTab === 'active'}
+            onClick={() => setViewTab('active')}
+            className={`tabular-nums rounded-lg px-3 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
+              viewTab === 'active'
                 ? 'bg-[#C2410C] text-white'
                 : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
-            <LayoutListIcon className="h-3.5 w-3.5" />
-            <span>1 Kotak</span>
+            Antrian Aktif ({queuedActiveItems.length})
           </button>
           <button
             type="button"
-            onClick={() => onChangeTargetLayout('2-col')}
-            aria-pressed={isGrid}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] ${
-              isGrid
-                ? 'bg-[#C2410C] text-white'
+            role="tab"
+            aria-selected={viewTab === 'completed'}
+            onClick={() => setViewTab('completed')}
+            className={`tabular-nums rounded-lg px-3 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
+              viewTab === 'completed'
+                ? 'bg-emerald-700 text-white'
                 : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
-            <LayoutGridIcon className="h-3.5 w-3.5" />
-            <span>2 Kotak</span>
+            Tercapai ({completedItems.length})
           </button>
         </div>
+
+        {viewTab === 'active' && queuedActiveItems.length > 0 && (
+          <div
+            role="group"
+            aria-label="Tampilan kartu target"
+            className="inline-flex rounded-xl border border-stone-200/70 bg-white p-0.5 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeTargetLayout('1-col')}
+              aria-pressed={!isGrid}
+              aria-label="Tampilan 1 kolom"
+              className={`rounded-lg p-1.5 transition ${
+                !isGrid
+                  ? 'bg-[#C2410C] text-white'
+                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
+              }`}
+            >
+              <LayoutListIcon className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeTargetLayout('2-col')}
+              aria-pressed={isGrid}
+              aria-label="Tampilan 2 kolom"
+              className={`rounded-lg p-1.5 transition ${
+                isGrid
+                  ? 'bg-[#C2410C] text-white'
+                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
+              }`}
+            >
+              <LayoutGridIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Waterfall List / Grid */}
-      <section
-        aria-label="Daftar Target Finansial"
-        className={isGrid ? 'grid grid-cols-2 items-stretch gap-3' : 'space-y-3'}
-      >
-        {waterfall.length === 0 ? (
-          <div className="col-span-2 rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center dark:border-stone-800 dark:bg-[#1F1B18]/60">
-            <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
-              Belum ada target
-            </p>
-          </div>
-        ) : (
-          waterfall.map((item, idx) => {
-            const { target, allocated, remaining, progressPercent, status } = item;
-            const meta = statusMeta(status);
-            const isConfirmToggle = confirmToggleId === target.id;
-            const isConfirmDelete = confirmDeleteId === target.id;
-            const executedDateOnly = target.executedAt?.slice(0, 10) ?? '';
+      {/* View 1: Active Queue List / Grid */}
+      {viewTab === 'active' && (
+        <section
+          aria-label="Daftar Target Aktif"
+          className={isGrid ? 'grid grid-cols-2 items-stretch gap-3' : 'space-y-3'}
+        >
+          {queuedActiveItems.length === 0 ? (
+            <div className="col-span-2 rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center dark:border-stone-800 dark:bg-[#1F1B18]/60">
+              <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
+                {focusItem ? 'Tidak ada antrian target lain' : 'Semua target sudah tercapai!'}
+              </p>
+              {!focusItem && completedItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setViewTab('completed')}
+                  className="mt-2 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                >
+                  Lihat Riwayat Tercapai ({completedItems.length}) →
+                </button>
+              )}
+            </div>
+          ) : (
+            queuedActiveItems.map((item) => {
+              const { target, allocated, remaining, progressPercent, status } = item;
+              const meta = statusMeta(status);
+              const isConfirmDelete = confirmDeleteId === target.id;
+              const globalIdx = waterfall.findIndex((w) => w.target.id === target.id);
 
-            return (
-              <article
-                key={target.id}
-                className={`flex h-full flex-col overflow-hidden rounded-2xl border shadow-xs transition ${
-                  status === 'SIAP BAYAR'
-                    ? 'border-emerald-300/80 bg-white dark:border-emerald-800/80 dark:bg-[#1F1B18]'
-                    : target.executed
-                      ? 'border-stone-200/70 bg-stone-50/70 dark:border-stone-800 dark:bg-[#1A1614]'
+              return (
+                <article
+                  key={target.id}
+                  className={`flex h-full flex-col overflow-hidden rounded-2xl border shadow-xs transition ${
+                    status === 'SIAP BAYAR'
+                      ? 'border-emerald-300/80 bg-white dark:border-emerald-800/80 dark:bg-[#1F1B18]'
                       : 'border-stone-200/70 bg-white dark:border-stone-800 dark:bg-[#1F1B18]'
-                }`}
-              >
-                {/* Top 16:9 Photo or Warm Soft-Orange Minimalist Placeholder */}
-                <div className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-[#FFF7ED] via-[#FFEDD5]/60 to-stone-100 dark:from-[#2C2119] dark:via-[#231B16] dark:to-[#1A1614]">
+                  }`}
+                >
                   {target.imageDataUrl ? (
-                    <>
+                    <div className="relative aspect-video w-full overflow-hidden bg-stone-100 dark:bg-[#161311]">
                       <img
                         src={target.imageDataUrl}
                         alt={target.name}
                         loading="lazy"
-                        className={`h-full w-full object-cover ${target.executed ? 'opacity-70 grayscale-[30%]' : ''}`}
+                        className="h-full w-full object-cover"
                       />
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/10" />
-                    </>
+                      <span className="tabular-nums absolute top-2 left-2 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700 backdrop-blur dark:bg-[#141210]/85 dark:text-stone-200">
+                        #{target.order}
+                      </span>
+                      <span
+                        className={`absolute top-2 right-2 rounded-md px-2 py-0.5 text-[10px] font-semibold backdrop-blur ${meta.badgeClass}`}
+                      >
+                        {meta.label}
+                      </span>
+                    </div>
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center text-[#F97316]/30 dark:text-[#FB923C]/20">
-                      <TargetIcon className={isGrid ? 'h-8 w-8' : 'h-10 w-10'} />
+                    <div className="flex items-center justify-between gap-2 border-b border-stone-100 px-3.5 pt-3 pb-2 dark:border-stone-800/80">
+                      <span className="tabular-nums inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+                        <TargetIcon className="h-3.5 w-3.5 text-[#F97316]" />#{target.order}
+                      </span>
+                      <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}>
+                        {meta.label}
+                      </span>
                     </div>
                   )}
 
-                  {/* Order Pill Top-Left */}
-                  <span className="tabular-nums absolute top-2 left-2 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700 backdrop-blur dark:bg-[#141210]/85 dark:text-stone-200">
-                    #{target.order}
-                  </span>
+                  <div className={`flex flex-1 flex-col justify-between ${isGrid ? 'p-3' : 'p-3.5'}`}>
+                    <div>
+                      <h3
+                        className={`font-semibold leading-snug text-[#1C1917] dark:text-stone-100 ${
+                          isGrid ? 'line-clamp-2 min-h-[2.25rem] text-xs' : 'text-sm'
+                        }`}
+                      >
+                        {target.name}
+                      </h3>
+                      <p className="mt-0.5 truncate text-[11px] text-stone-500 dark:text-stone-400">
+                        {target.deadline || 'Fleksibel'}
+                      </p>
 
-                  {/* Status Badge Top-Right */}
-                  <span
-                    className={`absolute top-2 right-2 rounded-md px-2 py-0.5 font-semibold backdrop-blur ${
-                      isGrid ? 'text-[10px]' : 'text-[11px]'
-                    } ${meta.badgeClass}`}
-                  >
-                    {meta.label}
-                  </span>
-                </div>
-
-                {/* Card Body */}
-                <div className={`flex flex-1 flex-col justify-between ${isGrid ? 'p-3' : 'p-4'}`}>
-                  <div>
-                    <h3
-                      className={`font-semibold leading-snug ${
-                        isGrid ? 'line-clamp-2 min-h-[2.25rem] text-xs' : 'text-sm'
-                      } ${
-                        target.executed
-                          ? 'text-stone-500 line-through dark:text-stone-400'
-                          : 'text-[#1C1917] dark:text-stone-100'
-                      }`}
-                    >
-                      {target.name}
-                    </h3>
-                    <p
-                      className={`mt-0.5 truncate text-stone-500 dark:text-stone-400 ${
-                        isGrid ? 'text-[11px]' : 'text-xs'
-                      }`}
-                    >
-                      {target.deadline || 'Fleksibel'}
-                      {!isGrid && target.executed && executedDateOnly
-                        ? ` · ${formatIndonesianDate(executedDateOnly)}`
-                        : ''}
-                    </p>
-
-                    {/* Amounts & Waterfall Progress Bar */}
-                    <div className={isGrid ? 'mt-2.5' : 'mt-3'}>
-                      {isGrid ? (
-                        <>
-                          <p className="tabular-nums text-xs font-bold text-[#1C1917] dark:text-stone-100">
-                            {formatRupiah(target.amount)}
-                          </p>
-                          <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] text-stone-500 dark:text-stone-400">
-                            <span className="tabular-nums truncate">
-                              {formatRupiah(allocated)}
-                            </span>
-                            <span className="tabular-nums shrink-0 font-semibold">
-                              {progressPercent}%
-                            </span>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                      <div className="mt-2.5">
+                        <div className="flex items-baseline justify-between gap-1 text-xs">
                           <span className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-100">
-                            {formatRupiah(allocated)}{' '}
-                            <span className="font-normal text-stone-500 dark:text-stone-400">
-                              / {formatRupiah(target.amount)}
-                            </span>
+                            {formatRupiah(allocated)}
+                            {!isGrid && (
+                              <span className="font-normal text-stone-500 dark:text-stone-400">
+                                {' '}
+                                / {formatRupiah(target.amount)}
+                              </span>
+                            )}
                           </span>
-                          <span className="tabular-nums text-stone-500 dark:text-stone-400">
-                            {remaining > 0 ? `-${formatRupiah(remaining)}` : `${progressPercent}%`}
+                          <span className="tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+                            {isGrid
+                              ? `${progressPercent}%`
+                              : remaining > 0
+                                ? `-${formatRupiah(remaining)}`
+                                : '100%'}
                           </span>
                         </div>
-                      )}
-
-                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
-                        <div
-                          className={`h-full rounded-full transition-[width] duration-500 ease-out ${meta.barClass}`}
-                          style={{ width: `${progressPercent}%` }}
-                        />
+                        {isGrid && (
+                          <p className="tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+                            Target {formatRupiah(target.amount)}
+                          </p>
+                        )}
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                          <div
+                            className={`h-full rounded-full transition-[width] duration-500 ease-out ${meta.barClass}`}
+                            style={{ width: `${progressPercent}%` }}
+                          />
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Controls */}
-                  {isGrid ? (
-                    <div className="mt-3 space-y-1.5 border-t border-stone-200/70 pt-2.5 dark:border-stone-800">
-                      {isConfirmToggle ? (
-                        <div className="flex gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onToggleExecuted(target.id);
-                              setConfirmToggleId(null);
-                            }}
-                            className={`flex-1 rounded-lg py-1 text-[11px] font-semibold text-white transition active:scale-[0.98] ${
-                              target.executed ? 'bg-amber-700' : 'bg-emerald-700'
-                            }`}
-                          >
-                            {target.executed ? 'Belum?' : 'Sudah?'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmToggleId(null)}
-                            className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-400"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmToggleId(target.id);
-                            setConfirmDeleteId(null);
-                          }}
-                          className={`w-full rounded-lg py-1.5 text-[11px] font-semibold transition active:scale-[0.98] ${
-                            target.executed
-                              ? 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-200'
-                              : status === 'SIAP BAYAR'
-                                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                                : 'bg-stone-100 text-[#C2410C] hover:bg-[#FFF7ED] dark:bg-stone-800 dark:text-[#FB923C]'
-                          }`}
-                        >
-                          {target.executed ? 'Sudah ✓' : 'Tandai Sudah'}
-                        </button>
-                      )}
-
-                      {isConfirmDelete ? (
-                        <div className="flex gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onDeleteTarget(target.id);
-                              setConfirmDeleteId(null);
-                              if (editingId === target.id) closeForm();
-                            }}
-                            className="flex-1 rounded-lg bg-red-600 py-1 text-[11px] font-semibold text-white"
-                          >
-                            Hapus?
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-500"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between gap-1">
-                          <div className="flex items-center gap-0.5">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => onMoveOrder(target.id, 'up')}
-                              aria-label={`Naikkan urutan ${target.name}`}
-                              className="rounded p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-30 dark:text-stone-400 dark:hover:bg-stone-800"
-                            >
-                              <ChevronUpIcon className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === waterfall.length - 1}
-                              onClick={() => onMoveOrder(target.id, 'down')}
-                              aria-label={`Turunkan urutan ${target.name}`}
-                              className="rounded p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-30 dark:text-stone-400 dark:hover:bg-stone-800"
-                            >
-                              <ChevronDownIcon className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditForm(target)}
-                              className="rounded px-1.5 py-0.5 text-[11px] font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setConfirmDeleteId(target.id);
-                                setConfirmToggleId(null);
-                              }}
-                              aria-label={`Hapus ${target.name}`}
-                              className="rounded p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
-                            >
-                              <TrashIcon className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-3 dark:border-stone-800">
-                      <div className="flex items-center gap-1.5">
+                    <div className="mt-3 space-y-2 border-t border-stone-200/70 pt-2.5 dark:border-stone-800">
+                      <div className="flex items-center justify-between gap-1">
                         <div className="flex items-center gap-0.5">
                           <button
                             type="button"
-                            disabled={idx === 0}
+                            disabled={globalIdx <= 0}
                             onClick={() => onMoveOrder(target.id, 'up')}
                             aria-label={`Naikkan urutan ${target.name}`}
-                            className="rounded-lg border border-stone-200/70 p-1 text-stone-500 transition hover:bg-stone-100 hover:text-[#1C1917] active:scale-[0.98] disabled:opacity-30 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800"
+                            className="rounded-lg border border-stone-200/70 p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-30 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800"
                           >
                             <ChevronUpIcon className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            disabled={idx === waterfall.length - 1}
+                            disabled={globalIdx === waterfall.length - 1}
                             onClick={() => onMoveOrder(target.id, 'down')}
                             aria-label={`Turunkan urutan ${target.name}`}
-                            className="rounded-lg border border-stone-200/70 p-1 text-stone-500 transition hover:bg-stone-100 hover:text-[#1C1917] active:scale-[0.98] disabled:opacity-30 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800"
+                            className="rounded-lg border border-stone-200/70 p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-30 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800"
                           >
                             <ChevronDownIcon className="h-3.5 w-3.5" />
                           </button>
                         </div>
 
-                        {isConfirmToggle ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onToggleExecuted(target.id);
-                                setConfirmToggleId(null);
-                              }}
-                              className={`rounded-lg px-2.5 py-1 text-xs font-semibold text-white transition active:scale-[0.98] ${
-                                target.executed
-                                  ? 'bg-amber-700 hover:bg-amber-800'
-                                  : 'bg-emerald-700 hover:bg-emerald-800'
-                              }`}
-                            >
-                              {target.executed ? 'Belum?' : 'Sudah?'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmToggleId(null)}
-                              className="rounded-lg px-2 py-1 text-xs font-medium text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800"
-                            >
-                              Batal
-                            </button>
-                          </>
-                        ) : (
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => {
-                              setConfirmToggleId(target.id);
-                              setConfirmDeleteId(null);
-                            }}
-                            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-[0.98] ${
-                              target.executed
-                                ? 'bg-stone-100 text-stone-700 hover:bg-stone-200/70 dark:bg-stone-800 dark:text-stone-200'
-                                : status === 'SIAP BAYAR'
-                                  ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                                  : 'bg-[#FFF7ED] text-[#C2410C] hover:bg-[#FFEDD5] dark:bg-orange-950/40 dark:text-[#FB923C]'
+                            onClick={() => openCompleteModal(target)}
+                            className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition active:scale-[0.98] ${
+                              status === 'SIAP BAYAR'
+                                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                                : 'bg-[#FFF7ED] text-[#C2410C] hover:bg-[#FFEDD5] dark:bg-orange-950/40 dark:text-[#FB923C]'
                             }`}
                           >
-                            {target.executed ? 'Sudah ✓' : 'Tandai Sudah'}
+                            Selesai
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(target)}
+                            className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(isConfirmDelete ? null : target.id)}
+                            aria-label={`Hapus ${target.name}`}
+                            className="rounded-lg p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
+                          >
+                            <TrashIcon className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditForm(target)}
-                          className="rounded-lg px-2 py-1 text-xs font-medium text-stone-500 transition hover:bg-stone-100 hover:text-[#1C1917] active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-200"
-                        >
-                          Edit
-                        </button>
-                        {isConfirmDelete ? (
-                          <>
+                      {isConfirmDelete && (
+                        <div className="flex items-center justify-between gap-2 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs dark:bg-red-950/40">
+                          <span className="font-medium text-red-700 dark:text-red-300">Hapus target?</span>
+                          <div className="flex gap-1.5">
                             <button
                               type="button"
                               onClick={() => {
                                 onDeleteTarget(target.id);
                                 setConfirmDeleteId(null);
-                                if (editingId === target.id) closeForm();
                               }}
-                              className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-red-700 active:scale-[0.98]"
+                              className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white"
                             >
-                              Hapus?
+                              Ya
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-lg px-2 py-1 text-xs font-medium text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800"
+                              className="rounded px-2 py-0.5 text-[11px] text-stone-600 dark:text-stone-300"
                             >
                               Batal
                             </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConfirmDeleteId(target.id);
-                              setConfirmToggleId(null);
-                            }}
-                            className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50 active:scale-[0.98] dark:text-red-400 dark:hover:bg-red-950/40"
-                          >
-                            Hapus
-                          </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </section>
+      )}
+
+      {/* View 2: Completed Target History */}
+      {viewTab === 'completed' && (
+        <section aria-label="Riwayat Target Tercapai" className="space-y-3">
+          {completedItems.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center dark:border-stone-800 dark:bg-[#1F1B18]/60">
+              <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
+                Belum ada target yang selesai
+              </p>
+              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                Target yang kamu selesaikan akan tersimpan rapi di sini sebagai riwayat pencapaian.
+              </p>
+            </div>
+          ) : (
+            completedItems.map(({ target }) => {
+              const executedDateOnly = target.executedAt?.slice(0, 10) ?? '';
+              const paidDisplay = target.actualPaidAmount ?? target.amount;
+              const isConfirmUndo = confirmUndoId === target.id;
+              const isConfirmDelete = confirmDeleteId === target.id;
+
+              return (
+                <article
+                  key={target.id}
+                  className="rounded-2xl border border-emerald-200/70 bg-white p-4 shadow-xs dark:border-emerald-900/50 dark:bg-[#1F1B18]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          ✓ Tercapai
+                        </span>
+                        {target.paidFromVault && (
+                          <span className="rounded-md bg-[#FFF7ED] px-2 py-0.5 text-[10px] font-semibold text-[#C2410C] dark:bg-orange-950/50 dark:text-[#FB923C]">
+                            Dari Bank Jago
+                          </span>
                         )}
+                      </div>
+                      <h3 className="mt-1.5 text-sm font-semibold text-[#1C1917] dark:text-stone-100">
+                        {target.name}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                        {executedDateOnly
+                          ? `Selesai ${formatIndonesianDate(executedDateOnly)}`
+                          : 'Sudah selesai'}
+                        {target.deadline ? ` · ${target.deadline}` : ''}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="tabular-nums text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                        {formatRupiah(paidDisplay)}
+                      </p>
+                      {target.actualPaidAmount !== undefined &&
+                        target.actualPaidAmount !== target.amount && (
+                          <p className="tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+                            Rencana {formatRupiah(target.amount)}
+                          </p>
+                        )}
+                    </div>
+                  </div>
+
+                  {target.note && (
+                    <p className="mt-2 text-xs text-stone-600 dark:text-stone-300">{target.note}</p>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-2.5 dark:border-stone-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmUndoId(isConfirmUndo ? null : target.id);
+                        setRefundOnUndo(Boolean(target.paidFromVault));
+                        setConfirmDeleteId(null);
+                      }}
+                      className="rounded-lg bg-stone-100 px-2.5 py-1 text-xs font-medium text-amber-800 transition hover:bg-amber-50 dark:bg-stone-800 dark:text-amber-300"
+                    >
+                      Batalkan Selesai
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(target)}
+                        className="rounded-lg px-2 py-1 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteId(isConfirmDelete ? null : target.id);
+                          setConfirmUndoId(null);
+                        }}
+                        aria-label={`Hapus ${target.name}`}
+                        className="rounded-lg p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
+                      >
+                        <TrashIcon className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isConfirmUndo && (
+                    <div
+                      role="alert"
+                      className="mt-2.5 space-y-2 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/40"
+                    >
+                      <p className="font-semibold text-amber-900 dark:text-amber-200">
+                        Kembalikan &ldquo;{target.name}&rdquo; ke daftar target aktif?
+                      </p>
+                      {target.paidFromVault && (
+                        <label className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
+                          <input
+                            type="checkbox"
+                            checked={refundOnUndo}
+                            onChange={(e) => setRefundOnUndo(e.target.checked)}
+                            className="mt-0.5 accent-[#C2410C]"
+                          />
+                          <span>
+                            Kembalikan dana{' '}
+                            <strong className="tabular-nums">{formatRupiah(paidDisplay)}</strong> ke
+                            saldo Bank Jago &amp; hapus transaksi terkait
+                          </span>
+                        </label>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUndoTarget({
+                              targetId: target.id,
+                              refundToVault: Boolean(target.paidFromVault && refundOnUndo),
+                            });
+                            setConfirmUndoId(null);
+                            setFeedback(`"${target.name}" dikembalikan ke Target Aktif.`);
+                          }}
+                          className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white"
+                        >
+                          Ya, Batalkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmUndoId(null)}
+                          className="rounded-lg px-2.5 py-1.5 text-xs text-stone-600 dark:text-stone-300"
+                        >
+                          Tutup
+                        </button>
                       </div>
                     </div>
                   )}
+
+                  {isConfirmDelete && (
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-xs dark:bg-red-950/40">
+                      <span className="font-medium text-red-700 dark:text-red-300">
+                        Hapus dari riwayat?
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteTarget(target.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white"
+                        >
+                          Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-lg px-2 py-1 text-xs text-stone-600 dark:text-stone-300"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          )}
+        </section>
+      )}
+
+      {/* Modal Tambah / Edit Target (Bottom Sheet — tidak lempar scroll) */}
+      {formOpen && (
+        <div
+          className="animate-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-[#1C1917]/50 p-3 sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="target-modal-title"
+          onClick={closeForm}
+        >
+          <div
+            className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-stone-200/70 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2
+                id="target-modal-title"
+                className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100"
+              >
+                {editingTarget ? 'Edit Target' : 'Tambah Target'}
+              </h2>
+              <button
+                type="button"
+                onClick={closeForm}
+                aria-label="Tutup modal target"
+                className="rounded-lg p-1.5 text-stone-500 transition hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitForm} className="mt-4 space-y-3.5">
+              {/* Optional 16:9 Photo */}
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                    Foto Target (Opsional)
+                  </span>
+                  {imageDataUrl && (
+                    <span className="tabular-nums text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                      ~{previewKb} KB
+                    </span>
+                  )}
                 </div>
-              </article>
-            );
-          })
-        )}
-      </section>
+
+                {imageDataUrl ? (
+                  <div className="mt-1.5 space-y-2">
+                    <div className="aspect-video w-full overflow-hidden rounded-xl border border-stone-200/70 bg-stone-50 dark:border-stone-800 dark:bg-[#161311]">
+                      <img
+                        src={imageDataUrl}
+                        alt="Pratinjau foto target"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={imageProcessing}
+                        onClick={() => imageInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-stone-200/70 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        Ganti
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImageDataUrl(undefined);
+                          setImageError('');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400"
+                      >
+                        <TrashIcon className="h-3.5 w-3.5" />
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={imageProcessing}
+                    onClick={() => imageInputRef.current?.click()}
+                    className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-3 py-2.5 text-xs font-medium text-stone-500 transition hover:border-[#F97316] hover:text-[#C2410C] dark:border-stone-700 dark:bg-[#161311] dark:text-stone-400"
+                  >
+                    <ImageIcon className="h-4 w-4" />
+                    <span>{imageProcessing ? 'Mengompres foto...' : 'Pilih Foto 16:9'}</span>
+                  </button>
+                )}
+
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleImagePick}
+                  className="hidden"
+                  aria-label="Upload foto target"
+                />
+
+                {imageError && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                    {imageError}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="target-name" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Nama Target
+                </label>
+                <input
+                  id="target-name"
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setFormError('');
+                  }}
+                  placeholder="Mis. Iuran Motor April"
+                  className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <label htmlFor="target-amount" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                    Nominal
+                  </label>
+                  <div className="relative mt-1">
+                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-medium text-stone-400">
+                      Rp
+                    </span>
+                    <input
+                      id="target-amount"
+                      type="text"
+                      inputMode="numeric"
+                      value={formatInputRupiah(amount)}
+                      onChange={(e) => setAmount(parseRupiahInput(e.target.value))}
+                      placeholder="0"
+                      className="tabular-nums w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 py-2 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <label htmlFor="target-order" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                    Urutan Prioritas
+                  </label>
+                  <input
+                    id="target-order"
+                    type="text"
+                    inputMode="numeric"
+                    value={order === 0 ? '' : String(order)}
+                    onChange={(e) => setOrder(parseRupiahInput(e.target.value))}
+                    placeholder={String(editingTarget?.order ?? targets.length + 1)}
+                    className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                  />
+                </div>
+              </div>
+
+              <div className={editingTarget?.executed ? 'grid grid-cols-2 gap-3' : ''}>
+                <div className="min-w-0">
+                  <label htmlFor="target-deadline" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                    Deadline
+                  </label>
+                  <input
+                    id="target-deadline"
+                    type="text"
+                    value={deadline}
+                    onChange={(e) => setDeadline(e.target.value)}
+                    placeholder="Mis. Max 15 Apr"
+                    className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                  />
+                </div>
+
+                {editingTarget?.executed && (
+                  <div className="min-w-0">
+                    <label htmlFor="target-executed-date" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                      Tanggal Selesai
+                    </label>
+                    <input
+                      id="target-executed-date"
+                      type="date"
+                      value={executedDateEdit}
+                      onChange={(e) => setExecutedDateEdit(e.target.value)}
+                      className="tabular-nums mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="target-note" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Catatan (Opsional)
+                </label>
+                <input
+                  id="target-note"
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Mis. Bayar via VA Bank Jago"
+                  className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                />
+              </div>
+
+              {formError && (
+                <p className="text-xs font-medium text-red-600 dark:text-red-400">{formError}</p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={imageProcessing}
+                  className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#9A3412] disabled:opacity-50"
+                >
+                  {editingTarget ? 'Simpan Perubahan' : 'Tambah Target'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Penyelesaian Target (Integrasi Bank Jago) */}
+      {completingTarget && (
+        <div
+          className="animate-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-[#1C1917]/50 p-3 sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="complete-target-title"
+          onClick={() => setCompletingTarget(null)}
+        >
+          <div
+            className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-stone-200/70 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2
+                id="complete-target-title"
+                className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100"
+              >
+                Selesaikan Target
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCompletingTarget(null)}
+                aria-label="Tutup konfirmasi target"
+                className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmComplete} className="mt-4 space-y-4">
+              <div className="rounded-xl bg-stone-50/80 p-3 dark:bg-[#161311]">
+                <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-100">
+                  #{completingTarget.order} {completingTarget.name}
+                </p>
+                <p className="tabular-nums mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                  Rencana {formatRupiah(completingTarget.amount)} · Saldo Bank Jago{' '}
+                  <strong className="text-[#C2410C] dark:text-[#FB923C]">
+                    {formatRupiah(vaultBalance)}
+                  </strong>
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <label htmlFor="complete-amount" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                    Nominal Bayar Riil
+                  </label>
+                  <div className="relative mt-1">
+                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-medium text-stone-400">
+                      Rp
+                    </span>
+                    <input
+                      id="complete-amount"
+                      type="text"
+                      inputMode="numeric"
+                      value={formatInputRupiah(completeAmount)}
+                      onChange={(e) => setCompleteAmount(parseRupiahInput(e.target.value))}
+                      className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-2 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <label htmlFor="complete-date" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                    Tanggal Selesai
+                  </label>
+                  <input
+                    id="complete-date"
+                    type="date"
+                    value={completeDate}
+                    onChange={(e) => setCompleteDate(e.target.value)}
+                    className="tabular-nums mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+                <label className="flex items-start gap-2.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={deductFromVault}
+                    onChange={(e) => setDeductFromVault(e.target.checked)}
+                    className="mt-0.5 accent-[#C2410C]"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block font-semibold text-[#1C1917] dark:text-stone-100">
+                      Potong saldo Bank Jago ({formatRupiah(completeAmount)})
+                    </span>
+                    <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                      {deductFromVault
+                        ? `Sisa Bank Jago setelah bayar: ${formatRupiah(Math.max(0, vaultBalance - completeAmount))}`
+                        : 'Hanya tandai selesai (mis. sudah dibayar dari uang di luar Bank Jago)'}
+                    </span>
+                  </span>
+                </label>
+
+                {deductFromVault && vaultBalance < completeAmount && (
+                  <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                    Saldo Bank Jago ({formatRupiah(vaultBalance)}) kurang dari nominal bayar — sisa
+                    Bank Jago akan menjadi Rp0. Lepas centang jika dibayar dari dompet lain.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCompletingTarget(null)}
+                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                >
+                  Konfirmasi Selesai ✓
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

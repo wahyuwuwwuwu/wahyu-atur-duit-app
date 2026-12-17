@@ -18,6 +18,41 @@ import type {
   WalletReconciliation,
 } from '../types';
 
+export const PRIMARY_VAULT_WALLET_ID = 'jago' as const;
+
+export function isPrimaryVaultWallet(walletId: string): boolean {
+  return walletId === PRIMARY_VAULT_WALLET_ID;
+}
+
+export interface VaultBalancesSummary {
+  vaultWallet: Wallet | null;
+  vaultBalance: number;
+  outsideBalance: number;
+  totalNetWorth: number;
+  vaultSharePercent: number;
+  outsideSharePercent: number;
+}
+
+export function getVaultBalances(wallets: readonly Wallet[]): VaultBalancesSummary {
+  const vaultWallet = wallets.find((w) => w.id === PRIMARY_VAULT_WALLET_ID) ?? null;
+  const vaultBalance = vaultWallet?.balance ?? 0;
+  let outsideBalance = 0;
+  for (const w of wallets) {
+    if (w.id !== PRIMARY_VAULT_WALLET_ID) {
+      outsideBalance += w.balance;
+    }
+  }
+  const totalNetWorth = vaultBalance + outsideBalance;
+  return {
+    vaultWallet,
+    vaultBalance,
+    outsideBalance,
+    totalNetWorth,
+    vaultSharePercent: sharePercent(vaultBalance, totalNetWorth),
+    outsideSharePercent: sharePercent(outsideBalance, totalNetWorth),
+  };
+}
+
 export function formatRupiah(amount: number): string {
   const value = Math.trunc(amount);
   const sign = value < 0 ? '-' : '';
@@ -70,6 +105,8 @@ export function calculateTransactionSummary(
         byCategory[tx.categoryId] = (byCategory[tx.categoryId] ?? 0) + tx.amount;
       }
     } else if (tx.type === 'expense') {
+      // Exclude target-execution expenses so paying a financial target doesn't inflate operational spend radar
+      if (tx.targetId) continue;
       totalExpense += tx.amount;
       if (ROUTINE_EXPENSE_CATEGORY_IDS.has(tx.categoryId)) {
         routineExpense += tx.amount;
@@ -96,6 +133,7 @@ export function calculateTransactionSummary(
 export interface FinanceSummaryInput {
   settings: Pick<AppSettings, 'dailyTarget'> & Partial<AppSettings>;
   targets: readonly FinancialTarget[];
+  wallets?: readonly Wallet[];
   transactions?: readonly Transaction[];
   dailyLogs?: readonly DailyLog[];
   unexpectedExpenses?: readonly UnexpectedExpense[];
@@ -172,14 +210,28 @@ export function calculateFinanceSummary(data: FinanceSummaryInput): FinanceSumma
   for (const target of data.targets) {
     totalTargetsAmount += target.amount;
     if (target.executed) {
-      totalExecutedTargets += target.amount;
+      totalExecutedTargets += target.actualPaidAmount ?? target.amount;
     }
   }
 
-  const availableBalance = totalNetCollected - totalExecutedTargets;
+  const hasWallets = data.wallets !== undefined;
+  const vaultBalance = hasWallets ? getVaultBalances(data.wallets!).vaultBalance : 0;
+  const availableBalance = hasWallets
+    ? vaultBalance
+    : totalNetCollected - totalExecutedTargets;
   const overallProgressPercent =
     totalTargetsAmount > 0
-      ? Math.min(100, Math.max(0, Math.round((totalNetCollected / totalTargetsAmount) * 100)))
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round(
+              ((hasWallets ? totalExecutedTargets + vaultBalance : totalNetCollected) /
+                totalTargetsAmount) *
+                100,
+            ),
+          ),
+        )
       : 0;
 
   return {
@@ -201,6 +253,7 @@ export function applyTransactionToWallets(
   tx: Transaction,
   updatedAt: string,
 ): Wallet[] {
+  if (tx.affectsWallet === false) return wallets.map((w) => ({ ...w }));
   const amount = Math.max(0, Math.trunc(tx.amount));
   if (amount === 0) return wallets.map((w) => ({ ...w }));
 
@@ -241,6 +294,7 @@ export function revertTransactionFromWallets(
   tx: Transaction,
   updatedAt: string,
 ): Wallet[] {
+  if (tx.affectsWallet === false) return wallets.map((w) => ({ ...w }));
   const amount = Math.max(0, Math.trunc(tx.amount));
   if (amount === 0) return wallets.map((w) => ({ ...w }));
 
@@ -284,6 +338,21 @@ export function addTransactionWithWalletSync(
   return {
     transactions: [...state.transactions, { ...tx }],
     wallets: applyTransactionToWallets(state.wallets, tx, updatedAt),
+  };
+}
+
+export function addBatchTransactionsWithWalletSync(
+  state: { transactions: readonly Transaction[]; wallets: readonly Wallet[] },
+  newTransactions: readonly Transaction[],
+  updatedAt: string,
+): { transactions: Transaction[]; wallets: Wallet[] } {
+  let wallets = state.wallets.map((w) => ({ ...w }));
+  for (const tx of newTransactions) {
+    wallets = applyTransactionToWallets(wallets, tx, updatedAt);
+  }
+  return {
+    transactions: [...state.transactions, ...newTransactions.map((tx) => ({ ...tx }))],
+    wallets,
   };
 }
 

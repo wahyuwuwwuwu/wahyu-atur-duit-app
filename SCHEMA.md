@@ -39,7 +39,9 @@
       "deadline": "Max 15 Des",
       "amount": 800000,
       "executed": false,
-      "executedAt": null
+      "executedAt": null,
+      "note": "",
+      "paidFromVault": false
     }
   ],
   "categories": [
@@ -73,7 +75,8 @@
       "time": "12:15",
       "categoryId": "cat-operational",
       "walletId": "cash",
-      "note": "Isi bensin"
+      "note": "Isi bensin",
+      "affectsWallet": false
     },
     {
       "id": "tx-3",
