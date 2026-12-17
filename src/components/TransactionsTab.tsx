@@ -32,7 +32,9 @@ import {
   CategoryIcon,
   PlusIcon,
   TransferIcon,
+  TrashIcon,
 } from './Icons';
+import { MultiWalletSplitModal } from './MultiWalletSplitModal';
 
 interface TransactionsTabProps {
   today: string;
@@ -149,6 +151,7 @@ export function TransactionsTab({
 
   // Top entry mode: Rekap Narik (Bersih / Kotor) vs Manual
   const [entryMode, setEntryMode] = useState<'recap' | 'manual'>('recap');
+  const [multiWalletOpen, setMultiWalletOpen] = useState(false);
   const [recapIncomeMode, setRecapIncomeMode] = useState<'net' | 'gross'>('net');
   const [recapAmount, setRecapAmount] = useState(0);
   const [recapDate, setRecapDate] = useState(today);
@@ -156,9 +159,9 @@ export function TransactionsTab({
   const [recapWalletId, setRecapWalletId] = useState(() =>
     findWalletOrFallback(wallets, PRIMARY_VAULT_WALLET_ID),
   );
-  const [recapBensin, setRecapBensin] = useState(0);
-  const [recapMakan, setRecapMakan] = useState(0);
-  const [recapLainnya, setRecapLainnya] = useState(0);
+  const [recapExpenses, setRecapExpenses] = useState<
+    { rowId: string; categoryId: string; amount: number; note: string }[]
+  >([]);
   const [recapNote, setRecapNote] = useState('');
   const [recapError, setRecapError] = useState('');
 
@@ -210,6 +213,16 @@ export function TransactionsTab({
         ? []
         : categories.filter((c) => c.type === txType),
     [categories, txType],
+  );
+
+  const expenseCategories = useMemo(
+    () => categories.filter((c) => c.type === 'expense'),
+    [categories],
+  );
+
+  const totalRecapExpense = useMemo(
+    () => recapExpenses.reduce((sum, item) => sum + item.amount, 0),
+    [recapExpenses],
   );
 
   const selectedCategory = categoryById.get(categoryId) ?? null;
@@ -300,10 +313,36 @@ export function TransactionsTab({
     requestAnimationFrame(() => amountInputRef.current?.focus());
   }
 
+  function handleAddRecapExpense(preferredCategoryId?: string) {
+    const catId =
+      preferredCategoryId ??
+      findCategoryOrFallback(categories, 'cat-operational', 'expense');
+    setRecapExpenses((prev) => [
+      ...prev,
+      { rowId: makeTransactionId(), categoryId: catId, amount: 0, note: '' },
+    ]);
+    setRecapError('');
+  }
+
+  function handleUpdateRecapExpense(
+    rowId: string,
+    patch: Partial<{ categoryId: string; amount: number; note: string }>,
+  ) {
+    setRecapExpenses((prev) =>
+      prev.map((item) => (item.rowId === rowId ? { ...item, ...patch } : item)),
+    );
+    setRecapError('');
+  }
+
+  function handleRemoveRecapExpense(rowId: string) {
+    setRecapExpenses((prev) => prev.filter((item) => item.rowId !== rowId));
+  }
+
   function handleRecapSubmit(e: FormEvent) {
     e.preventDefault();
     setRecapError('');
-    const totalOps = recapBensin + recapMakan + recapLainnya;
+    const filledExpenses = recapExpenses.filter((item) => item.amount > 0);
+    const totalOps = filledExpenses.reduce((sum, item) => sum + item.amount, 0);
 
     if (recapAmount <= 0 && totalOps <= 0) {
       setRecapError('Isi nominal pemasukan atau pengeluaran terlebih dahulu.');
@@ -336,12 +375,6 @@ export function TransactionsTab({
       });
     }
 
-    const expenseEntries: { amount: number; catId: string; label: string }[] = [
-      { amount: recapBensin, catId: 'cat-operational', label: 'Bensin / Operasional' },
-      { amount: recapMakan, catId: 'cat-food', label: 'Makan & Jajan' },
-      { amount: recapLainnya, catId: 'cat-other', label: 'Pengeluaran harian lain' },
-    ];
-
     // In Net mode, operational expenses are logged for Analytics ONLY (affectsWallet: false) so they
     // never double-deduct the net income already deposited into Bank Jago!
     const expenseAffectsWallet = recapIncomeMode === 'gross' && targetIsJago;
@@ -350,17 +383,19 @@ export function TransactionsTab({
         ? effectiveRecapWalletId
         : findWalletOrFallback(wallets, 'cash');
 
-    for (const item of expenseEntries) {
-      if (item.amount <= 0) continue;
+    for (const item of filledExpenses) {
+      const catName = categoryById.get(item.categoryId)?.name ?? 'Pengeluaran';
+      const itemNote =
+        item.note.trim() || (cleanNote ? `${catName} · ${cleanNote}` : catName);
       batch.push({
         id: makeTransactionId(),
         type: 'expense',
         amount: item.amount,
         date: recapDate,
         time: nowTime,
-        categoryId: findCategoryOrFallback(categories, item.catId, 'expense'),
+        categoryId: item.categoryId,
         walletId: expenseWalletId,
-        note: cleanNote ? `${item.label} · ${cleanNote}` : item.label,
+        note: itemNote,
         affectsWallet: expenseAffectsWallet,
       });
     }
@@ -375,9 +410,7 @@ export function TransactionsTab({
         : `Rekap tersimpan (${batch.length} catatan)`,
     );
     setRecapAmount(0);
-    setRecapBensin(0);
-    setRecapMakan(0);
-    setRecapLainnya(0);
+    setRecapExpenses([]);
     setRecapNote('');
   }
 
@@ -508,14 +541,24 @@ export function TransactionsTab({
 
   return (
     <div className="space-y-5">
-      {/* Page Title */}
+      {/* Page Title + Tombol Fitur Terpisah: Bagi Multi-Dompet */}
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-          Transaksi
-        </h1>
-        <span className="tabular-nums text-xs text-stone-500 dark:text-stone-400">
-          {transactions.length} catatan
-        </span>
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+            Transaksi
+          </h1>
+          <span className="tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+            {transactions.length} catatan tersimpan
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMultiWalletOpen(true)}
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#F97316]/40 bg-[#FFF7ED] px-3 py-1.5 text-xs font-semibold text-[#C2410C] shadow-xs transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:border-orange-900 dark:bg-orange-950/50 dark:text-[#FB923C]"
+        >
+          <TransferIcon className="h-3.5 w-3.5" />
+          Bagi Multi-Dompet
+        </button>
       </div>
 
       {/* Entry Mode Switcher: Rekap Narik Harian vs Input Manual */}
@@ -689,44 +732,128 @@ export function TransactionsTab({
               </select>
             </div>
 
-            {/* Rincian Pengeluaran Operasional */}
-            <div className="space-y-2 rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 dark:border-stone-800 dark:bg-[#161311]">
+            {/* Rincian Pengeluaran Hari Ini — Pilih Kategori Fleksibel */}
+            <div className="space-y-2.5 rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 dark:border-stone-800 dark:bg-[#161311]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#1C1917] dark:text-stone-200">
-                  Pengeluaran Hari Ini (Opsional)
-                </span>
-                <span className="rounded bg-stone-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-                  {recapIncomeMode === 'net' ? 'Untuk Analisa Saja' : 'Potong Kotor'}
-                </span>
+                <div>
+                  <span className="block text-xs font-semibold text-[#1C1917] dark:text-stone-200">
+                    Pengeluaran Hari Ini (Opsional)
+                  </span>
+                  <span className="text-[10px] text-stone-500 dark:text-stone-400">
+                    {recapIncomeMode === 'net'
+                      ? 'Masuk ke Analisa saja (tidak potong dana bersih)'
+                      : 'Otomatis dipotong dari pendapatan kotor'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleAddRecapExpense()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200/70 bg-white px-2 py-1 text-[11px] font-semibold text-[#C2410C] transition hover:border-[#F97316]/50 active:scale-[0.98] dark:border-stone-700 dark:bg-[#1F1B18] dark:text-[#FB923C]"
+                >
+                  <PlusIcon className="h-3 w-3" />
+                  Item
+                </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: 'recap-bensin', label: 'Bensin', value: recapBensin, setter: setRecapBensin },
-                    { id: 'recap-makan', label: 'Makan', value: recapMakan, setter: setRecapMakan },
-                    { id: 'recap-lain', label: 'Lainnya', value: recapLainnya, setter: setRecapLainnya },
-                  ] as const
-                ).map((field) => (
-                  <div key={field.id} className="min-w-0">
-                    <label
-                      htmlFor={field.id}
-                      className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
-                    >
-                      {field.label}
-                    </label>
-                    <input
-                      id={field.id}
-                      type="text"
-                      inputMode="numeric"
-                      value={formatInputRupiah(field.value)}
-                      onChange={(e) => field.setter(parseRupiahInput(e.target.value))}
-                      placeholder="0"
-                      className="tabular-nums mt-1 w-full rounded-lg border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-semibold text-[#1C1917] dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
-                    />
-                  </div>
+              {/* Quick 1-Tap Category Pills */}
+              <div className="flex flex-wrap gap-1.5">
+                {expenseCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleAddRecapExpense(cat.id)}
+                    className="inline-flex items-center gap-1 rounded-full border border-stone-200/70 bg-white px-2 py-0.5 text-[11px] font-medium text-stone-600 transition hover:border-[#F97316] hover:text-[#C2410C] active:scale-[0.97] dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-300"
+                  >
+                    <CategoryIcon name={cat.icon} className="h-3 w-3" />
+                    <span>+ {cat.name.split('/')[0].trim()}</span>
+                  </button>
                 ))}
               </div>
+
+              {recapExpenses.length > 0 && (
+                <div className="space-y-2 pt-0.5">
+                  {recapExpenses.map((row) => {
+                    const cat = categoryById.get(row.categoryId);
+                    const badgeClass = cat
+                      ? CATEGORY_COLOR_STYLES[cat.color].badge
+                      : CATEGORY_COLOR_STYLES.stone.badge;
+                    return (
+                      <div
+                        key={row.rowId}
+                        className="space-y-1.5 rounded-xl border border-stone-200/70 bg-white p-2.5 dark:border-stone-800 dark:bg-[#1F1B18]"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${badgeClass}`}
+                          >
+                            <CategoryIcon name={cat?.icon ?? 'tag'} className="h-3.5 w-3.5" />
+                          </span>
+                          <select
+                            aria-label="Pilih kategori pengeluaran harian"
+                            value={row.categoryId}
+                            onChange={(e) =>
+                              handleUpdateRecapExpense(row.rowId, {
+                                categoryId: e.target.value,
+                              })
+                            }
+                            className="min-w-0 flex-1 rounded-lg border border-stone-200/70 bg-stone-50/80 px-2 py-1.5 text-xs font-medium text-[#1C1917] dark:border-stone-700 dark:bg-[#161311] dark:text-stone-100"
+                          >
+                            {expenseCategories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="relative w-28 shrink-0">
+                            <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[11px] text-stone-400">
+                              Rp
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label="Nominal pengeluaran harian"
+                              value={formatInputRupiah(row.amount)}
+                              onChange={(e) =>
+                                handleUpdateRecapExpense(row.rowId, {
+                                  amount: parseRupiahInput(e.target.value),
+                                })
+                              }
+                              placeholder="0"
+                              className="tabular-nums w-full rounded-lg border border-stone-200/70 bg-stone-50/80 py-1.5 pr-2 pl-6 text-xs font-bold text-red-600 dark:border-stone-700 dark:bg-[#161311] dark:text-red-400"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRecapExpense(row.rowId)}
+                            aria-label="Hapus item pengeluaran"
+                            className="rounded-lg p-1 text-stone-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40"
+                          >
+                            <TrashIcon className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={row.note}
+                          onChange={(e) =>
+                            handleUpdateRecapExpense(row.rowId, { note: e.target.value })
+                          }
+                          placeholder="Detail singkat (opsional, mis. Pertalite 2L)"
+                          className="w-full rounded-lg border border-stone-200/70 bg-stone-50/60 px-2.5 py-1 text-[11px] text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
+                        />
+                      </div>
+                    );
+                  })}
+
+                  <div className="flex items-center justify-between px-1 text-[11px]">
+                    <span className="text-stone-500 dark:text-stone-400">
+                      Total Pengeluaran ({recapExpenses.length} item)
+                    </span>
+                    <span className="tabular-nums font-bold text-red-600 dark:text-red-400">
+                      {formatRupiah(totalRecapExpense)}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <input
@@ -738,24 +865,22 @@ export function TransactionsTab({
             />
 
             {/* Live Preview */}
-            {(recapAmount > 0 || recapBensin + recapMakan + recapLainnya > 0) && (
+            {(recapAmount > 0 || totalRecapExpense > 0) && (
               <div className="rounded-xl bg-[#FFF7ED]/80 px-3 py-2 text-[11px] font-medium text-[#9A3412] dark:bg-orange-950/40 dark:text-orange-200">
                 {recapIncomeMode === 'net' ? (
                   <>
                     {isPrimaryVaultWallet(effectiveRecapWalletId)
                       ? `Bank Jago bertambah +${formatRupiah(recapAmount)}`
                       : `Tercatat ${formatRupiah(recapAmount)} (saldo dompet non-Jago tidak berubah otomatis)`}
-                    {recapBensin + recapMakan + recapLainnya > 0
-                      ? ` · Pengeluaran analisa ${formatRupiah(recapBensin + recapMakan + recapLainnya)} (est. kotor ${formatRupiah(recapAmount + recapBensin + recapMakan + recapLainnya)})`
+                    {totalRecapExpense > 0
+                      ? ` · Pengeluaran analisa ${formatRupiah(totalRecapExpense)} (est. kotor ${formatRupiah(recapAmount + totalRecapExpense)})`
                       : ''}
                   </>
                 ) : (
                   <>
                     Kotor {formatRupiah(recapAmount)} − Keluar{' '}
-                    {formatRupiah(recapBensin + recapMakan + recapLainnya)} = Bersih{' '}
-                    <strong>
-                      {formatRupiah(recapAmount - (recapBensin + recapMakan + recapLainnya))}
-                    </strong>
+                    {formatRupiah(totalRecapExpense)} = Bersih{' '}
+                    <strong>{formatRupiah(recapAmount - totalRecapExpense)}</strong>
                   </>
                 )}
               </div>
@@ -1481,6 +1606,19 @@ export function TransactionsTab({
             setCatModalOpen(false);
             setEditingCategory(null);
           }}
+        />
+      )}
+
+      {multiWalletOpen && (
+        <MultiWalletSplitModal
+          today={today}
+          wallets={wallets}
+          categories={categories}
+          onSubmitBatch={(txs, summaryText) => {
+            onAddBatchTransactions(txs);
+            setSavedFeedback(summaryText);
+          }}
+          onClose={() => setMultiWalletOpen(false)}
         />
       )}
     </div>

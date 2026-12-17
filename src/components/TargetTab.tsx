@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type {
   FinancialTarget,
   FinanceSummary,
@@ -17,7 +17,6 @@ import { getCurrentTimeHHMM } from '../utils/transactions';
 import {
   ChevronDownIcon,
   ChevronUpIcon,
-  CloseIcon,
   ImageIcon,
   LayoutGridIcon,
   LayoutListIcon,
@@ -25,6 +24,7 @@ import {
   TargetIcon,
   TrashIcon,
 } from './Icons';
+import { ModalSheet } from './ModalSheet';
 
 interface TargetTabProps {
   today: string;
@@ -129,18 +129,6 @@ export function TargetTab({
   const [refundOnUndo, setRefundOnUndo] = useState(true);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
-
-  useEffect(() => {
-    if (!formOpen && !completingTarget) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        if (completingTarget) setCompletingTarget(null);
-        else if (formOpen) closeForm();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [formOpen, completingTarget]);
 
   const waterfall = useMemo(
     () => calculateTargetWaterfall(targets, vaultBalance),
@@ -965,37 +953,35 @@ export function TargetTab({
         </section>
       )}
 
-      {/* Modal Tambah / Edit Target (Bottom Sheet — tidak lempar scroll) */}
+      {/* Modal Tambah / Edit Target (Portal Bottom Sheet — langsung pas layar) */}
       {formOpen && (
-        <div
-          className="animate-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-[#1C1917]/50 p-3 sm:items-center"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="target-modal-title"
-          onClick={closeForm}
-        >
-          <div
-            className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-stone-200/70 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2
-                id="target-modal-title"
-                className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100"
-              >
-                {editingTarget ? 'Edit Target' : 'Tambah Target'}
-              </h2>
+        <ModalSheet
+          title={editingTarget ? 'Edit Target' : 'Tambah Target'}
+          subtitle={editingTarget ? `Urutan #${editingTarget.order}` : 'Tambahkan ke antrian prioritas'}
+          titleId="target-modal-title"
+          closeLabel="Tutup modal target"
+          onClose={closeForm}
+          footer={
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={closeForm}
-                aria-label="Tutup modal target"
-                className="rounded-lg p-1.5 text-stone-500 transition hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
+                className="rounded-xl px-4 py-2.5 text-xs font-medium text-stone-600 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-300 dark:hover:bg-stone-800"
               >
-                <CloseIcon />
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="target-upsert-form"
+                disabled={imageProcessing}
+                className="rounded-xl bg-[#C2410C] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98] disabled:opacity-50"
+              >
+                {editingTarget ? 'Simpan Perubahan' : 'Tambah Target'}
               </button>
             </div>
-
-            <form onSubmit={handleSubmitForm} className="mt-4 space-y-3.5">
+          }
+        >
+          <form id="target-upsert-form" onSubmit={handleSubmitForm} className="space-y-3.5">
               {/* Optional 16:9 Photo */}
               <div>
                 <div className="flex items-center justify-between">
@@ -1172,151 +1158,120 @@ export function TargetTab({
               {formError && (
                 <p className="text-xs font-medium text-red-600 dark:text-red-400">{formError}</p>
               )}
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={closeForm}
-                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={imageProcessing}
-                  className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#9A3412] disabled:opacity-50"
-                >
-                  {editingTarget ? 'Simpan Perubahan' : 'Tambah Target'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </ModalSheet>
       )}
 
-      {/* Modal Penyelesaian Target (Integrasi Bank Jago) */}
+      {/* Modal Penyelesaian Target (Portal Bottom Sheet — langsung fit layar) */}
       {completingTarget && (
-        <div
-          className="animate-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-[#1C1917]/50 p-3 sm:items-center"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="complete-target-title"
-          onClick={() => setCompletingTarget(null)}
-        >
-          <div
-            className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-stone-200/70 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2
-                id="complete-target-title"
-                className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100"
-              >
-                Selesaikan Target
-              </h2>
+        <ModalSheet
+          title="Selesaikan Target"
+          subtitle={`#${completingTarget.order} ${completingTarget.name}`}
+          titleId="complete-target-title"
+          closeLabel="Tutup konfirmasi target"
+          onClose={() => setCompletingTarget(null)}
+          footer={
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCompletingTarget(null)}
-                aria-label="Tutup konfirmasi target"
-                className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
+                className="rounded-xl px-4 py-2.5 text-xs font-medium text-stone-600 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-300 dark:hover:bg-stone-800"
               >
-                <CloseIcon />
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="target-complete-form"
+                className="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 active:scale-[0.98]"
+              >
+                Konfirmasi Selesai ✓
               </button>
             </div>
-
-            <form onSubmit={handleConfirmComplete} className="mt-4 space-y-4">
-              <div className="rounded-xl bg-stone-50/80 p-3 dark:bg-[#161311]">
-                <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-100">
-                  #{completingTarget.order} {completingTarget.name}
-                </p>
-                <p className="tabular-nums mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-                  Rencana {formatRupiah(completingTarget.amount)} · Saldo Bank Jago{' '}
-                  <strong className="text-[#C2410C] dark:text-[#FB923C]">
-                    {formatRupiah(vaultBalance)}
-                  </strong>
-                </p>
+          }
+        >
+          <form id="target-complete-form" onSubmit={handleConfirmComplete} className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl bg-stone-50/90 px-3.5 py-2.5 text-xs dark:bg-[#161311]">
+              <div>
+                <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                  Target Rencana
+                </span>
+                <span className="tabular-nums font-bold text-[#1C1917] dark:text-stone-100">
+                  {formatRupiah(completingTarget.amount)}
+                </span>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="min-w-0">
-                  <label htmlFor="complete-amount" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                    Nominal Bayar Riil
-                  </label>
-                  <div className="relative mt-1">
-                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-medium text-stone-400">
-                      Rp
-                    </span>
-                    <input
-                      id="complete-amount"
-                      type="text"
-                      inputMode="numeric"
-                      value={formatInputRupiah(completeAmount)}
-                      onChange={(e) => setCompleteAmount(parseRupiahInput(e.target.value))}
-                      className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-2 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                    />
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <label htmlFor="complete-date" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                    Tanggal Selesai
-                  </label>
-                  <input
-                    id="complete-date"
-                    type="date"
-                    value={completeDate}
-                    onChange={(e) => setCompleteDate(e.target.value)}
-                    className="tabular-nums mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                  />
-                </div>
+              <div className="text-right">
+                <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                  Saldo Bank Jago
+                </span>
+                <span className="tabular-nums font-bold text-[#C2410C] dark:text-[#FB923C]">
+                  {formatRupiah(vaultBalance)}
+                </span>
               </div>
+            </div>
 
-              <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
-                <label className="flex items-start gap-2.5 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={deductFromVault}
-                    onChange={(e) => setDeductFromVault(e.target.checked)}
-                    className="mt-0.5 accent-[#C2410C]"
-                  />
-                  <span className="space-y-0.5">
-                    <span className="block font-semibold text-[#1C1917] dark:text-stone-100">
-                      Potong saldo Bank Jago ({formatRupiah(completeAmount)})
-                    </span>
-                    <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                      {deductFromVault
-                        ? `Sisa Bank Jago setelah bayar: ${formatRupiah(Math.max(0, vaultBalance - completeAmount))}`
-                        : 'Hanya tandai selesai (mis. sudah dibayar dari uang di luar Bank Jago)'}
-                    </span>
-                  </span>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <label htmlFor="complete-amount" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Nominal Bayar Riil
                 </label>
-
-                {deductFromVault && vaultBalance < completeAmount && (
-                  <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                    Saldo Bank Jago ({formatRupiah(vaultBalance)}) kurang dari nominal bayar — sisa
-                    Bank Jago akan menjadi Rp0. Lepas centang jika dibayar dari dompet lain.
-                  </p>
-                )}
+                <div className="relative mt-1">
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs font-medium text-stone-400">
+                    Rp
+                  </span>
+                  <input
+                    id="complete-amount"
+                    type="text"
+                    inputMode="numeric"
+                    value={formatInputRupiah(completeAmount)}
+                    onChange={(e) => setCompleteAmount(parseRupiahInput(e.target.value))}
+                    className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-2 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                  />
+                </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setCompletingTarget(null)}
-                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-                >
-                  Konfirmasi Selesai ✓
-                </button>
+              <div className="min-w-0">
+                <label htmlFor="complete-date" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Tanggal Selesai
+                </label>
+                <input
+                  id="complete-date"
+                  type="date"
+                  value={completeDate}
+                  onChange={(e) => setCompleteDate(e.target.value)}
+                  className="tabular-nums mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                />
               </div>
-            </form>
-          </div>
-        </div>
+            </div>
+
+            <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+              <label className="flex items-start gap-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={deductFromVault}
+                  onChange={(e) => setDeductFromVault(e.target.checked)}
+                  className="mt-0.5 accent-[#C2410C]"
+                />
+                <span className="space-y-0.5">
+                  <span className="block font-semibold text-[#1C1917] dark:text-stone-100">
+                    Potong saldo Bank Jago ({formatRupiah(completeAmount)})
+                  </span>
+                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                    {deductFromVault
+                      ? `Sisa Bank Jago setelah bayar: ${formatRupiah(Math.max(0, vaultBalance - completeAmount))}`
+                      : 'Hanya tandai selesai (mis. sudah dibayar dari uang di luar Bank Jago)'}
+                  </span>
+                </span>
+              </label>
+
+              {deductFromVault && vaultBalance < completeAmount && (
+                <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                  Saldo Bank Jago ({formatRupiah(vaultBalance)}) kurang dari nominal bayar — sisa
+                  Bank Jago akan menjadi Rp0. Lepas centang jika dibayar dari dompet lain.
+                </p>
+              )}
+            </div>
+          </form>
+        </ModalSheet>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   CATEGORY_COLOR_PRESETS,
   CATEGORY_ICON_KEYS,
@@ -8,7 +8,8 @@ import {
   type CategoryType,
 } from '../types';
 import type { CategoryInput } from '../utils/transactions';
-import { CATEGORY_COLOR_STYLES, CategoryIcon, CloseIcon } from './Icons';
+import { CATEGORY_COLOR_STYLES, CategoryIcon } from './Icons';
+import { ModalSheet } from './ModalSheet';
 
 interface CategoryModalProps {
   initialType: CategoryType;
@@ -29,14 +30,6 @@ export function CategoryModal({
   const [color, setColor] = useState<CategoryColorPreset>(editingCategory?.color ?? 'orange');
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
@@ -56,47 +49,46 @@ export function CategoryModal({
   const previewStyle = CATEGORY_COLOR_STYLES[color];
 
   return (
-    <div
-      className="animate-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-[#1C1917]/50 p-3 sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="category-modal-title"
-      onClick={onClose}
-    >
-      <div
-        className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-stone-200/70 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <h2 id="category-modal-title" className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-            {editingCategory ? 'Edit Kategori' : 'Tambah Kategori'}
-          </h2>
+    <ModalSheet
+      title={editingCategory ? 'Edit Kategori' : 'Tambah Kategori'}
+      titleId="category-modal-title"
+      closeLabel="Tutup modal kategori"
+      onClose={onClose}
+      footer={
+        <div className="flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup modal kategori"
-            className="rounded-lg p-1.5 text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800"
+            className="rounded-xl px-4 py-2.5 text-xs font-medium text-stone-600 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-300 dark:hover:bg-stone-800"
           >
-            <CloseIcon />
+            Batal
+          </button>
+          <button
+            type="submit"
+            form="category-upsert-form"
+            className="rounded-xl bg-[#C2410C] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
+          >
+            {editingCategory ? 'Simpan' : 'Tambah Kategori'}
           </button>
         </div>
-
-        {/* Live Preview */}
-        <div className="mt-3.5 flex items-center gap-3 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 dark:border-stone-800 dark:bg-[#161311]">
-          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${previewStyle.badge}`}>
-            <CategoryIcon name={icon} className="h-5 w-5" />
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-[#1C1917] dark:text-stone-100">
-              {name.trim() || 'Nama Kategori'}
-            </p>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              {type === 'income' ? 'Pemasukan' : 'Pengeluaran'}
-            </p>
-          </div>
+      }
+    >
+      {/* Live Preview */}
+      <div className="flex items-center gap-3 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 dark:border-stone-800 dark:bg-[#161311]">
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${previewStyle.badge}`}>
+          <CategoryIcon name={icon} className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-[#1C1917] dark:text-stone-100">
+            {name.trim() || 'Nama Kategori'}
+          </p>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            {type === 'income' ? 'Pemasukan' : 'Pengeluaran'}
+          </p>
         </div>
+      </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+      <form id="category-upsert-form" onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
             <label htmlFor="cat-name" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
               Nama Kategori
@@ -198,24 +190,7 @@ export function CategoryModal({
           {error && (
             <p className="text-xs font-medium text-red-600 dark:text-red-400">{error}</p>
           )}
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl px-4 py-2 text-xs font-medium text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-300 dark:hover:bg-stone-800"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              className="rounded-xl bg-[#C2410C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#9A3412] active:scale-[0.98]"
-            >
-              {editingCategory ? 'Simpan' : 'Tambah Kategori'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </ModalSheet>
   );
 }
