@@ -1,11 +1,14 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type {
   AppData,
   AppSettings,
+  DailyTargetPhase,
+  HiatusRange,
   NotificationSettings,
   NotificationSoundMode,
   ThemeMode,
 } from '../types';
+import { calculatePhasedProjection, formatRupiah } from '../utils/finance';
 import { formatInputRupiah, getTodayIsoDate, parseRupiahInput } from '../utils/journal';
 import { exportTextFile } from '../utils/native';
 import {
@@ -69,6 +72,24 @@ export function SettingsModal({
   const [dailyTarget, setDailyTarget] = useState(data.settings.dailyTarget);
   const [merintisStartDate, setMerintisStartDate] = useState(data.settings.merintisStartDate);
   const [merintisTotalDays, setMerintisTotalDays] = useState(data.settings.merintisTotalDays);
+  const [dailyTargetPhases, setDailyTargetPhases] = useState<DailyTargetPhase[]>(
+    () => (data.settings.dailyTargetPhases ?? []).map((p) => ({ ...p })),
+  );
+  const [weeklyOffDays, setWeeklyOffDays] = useState<number[]>(
+    () => [...(data.settings.weeklyOffDays ?? [])],
+  );
+  const [hiatusRanges, setHiatusRanges] = useState<HiatusRange[]>(
+    () => (data.settings.hiatusRanges ?? []).map((h) => ({ ...h })),
+  );
+  const [newPhaseLabel, setNewPhaseLabel] = useState('');
+  const [newPhaseStart, setNewPhaseStart] = useState('');
+  const [newPhaseEnd, setNewPhaseEnd] = useState('');
+  const [newPhaseTarget, setNewPhaseTarget] = useState(0);
+  const [phaseError, setPhaseError] = useState('');
+  const [newHiatusLabel, setNewHiatusLabel] = useState('');
+  const [newHiatusStart, setNewHiatusStart] = useState('');
+  const [newHiatusEnd, setNewHiatusEnd] = useState('');
+  const [hiatusError, setHiatusError] = useState('');
   const [theme, setTheme] = useState<ThemeMode>(data.settings.theme);
   const [dailyReminderEnabled, setDailyReminderEnabled] = useState(
     initialNotif.dailyReminderEnabled,
@@ -102,6 +123,108 @@ export function SettingsModal({
   const storageUsage = getStorageUsageInfo(data);
   const usedKb = Math.max(1, Math.round(storageUsage.usedBytes / 1024));
   const limitKb = Math.round(storageUsage.limitBytes / 1024);
+
+  const draftProjection = useMemo(
+    () =>
+      calculatePhasedProjection({
+        settings: {
+          dailyTarget,
+          dailyTargetPhases,
+          weeklyOffDays,
+          hiatusRanges,
+        },
+        currentFunds: 0,
+      }),
+    [dailyTarget, dailyTargetPhases, weeklyOffDays, hiatusRanges],
+  );
+
+  function handleToggleWeeklyOffDay(day: number) {
+    setWeeklyOffDays((prev) =>
+      prev.includes(day)
+        ? prev.filter((d) => d !== day)
+        : [...prev, day].sort((a, b) => a - b),
+    );
+  }
+
+  function handleAddPhase() {
+    const label = newPhaseLabel.trim();
+    if (!label) {
+      setPhaseError('Nama fase wajib diisi (mis. Fase 1 Ngebut).');
+      return;
+    }
+    if (!newPhaseStart || !newPhaseEnd) {
+      setPhaseError('Tanggal mulai dan selesai wajib diisi.');
+      return;
+    }
+    if (newPhaseEnd < newPhaseStart) {
+      setPhaseError('Tanggal selesai tidak boleh sebelum tanggal mulai.');
+      return;
+    }
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `phase-${crypto.randomUUID().slice(0, 8)}`
+        : `phase-${Date.now()}`;
+    setDailyTargetPhases((prev) =>
+      [
+        ...prev,
+        {
+          id,
+          label,
+          startDate: newPhaseStart,
+          endDate: newPhaseEnd,
+          dailyTarget: Math.max(0, Math.trunc(newPhaseTarget)),
+        },
+      ].sort((a, b) => a.startDate.localeCompare(b.startDate)),
+    );
+    setNewPhaseLabel('');
+    setNewPhaseStart('');
+    setNewPhaseEnd('');
+    setNewPhaseTarget(0);
+    setPhaseError('');
+  }
+
+  function handleRemovePhase(phaseId: string) {
+    setDailyTargetPhases((prev) => prev.filter((p) => p.id !== phaseId));
+  }
+
+  function handleAddHiatus() {
+    const label = newHiatusLabel.trim();
+    if (!label) {
+      setHiatusError('Nama blok hiatus wajib diisi (mis. Fokus GrowClie).');
+      return;
+    }
+    if (!newHiatusStart || !newHiatusEnd) {
+      setHiatusError('Tanggal mulai dan selesai hiatus wajib diisi.');
+      return;
+    }
+    if (newHiatusEnd < newHiatusStart) {
+      setHiatusError('Tanggal selesai hiatus tidak boleh sebelum tanggal mulai.');
+      return;
+    }
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `hiatus-${crypto.randomUUID().slice(0, 8)}`
+        : `hiatus-${Date.now()}`;
+    setHiatusRanges((prev) =>
+      [
+        ...prev,
+        {
+          id,
+          label,
+          startDate: newHiatusStart,
+          endDate: newHiatusEnd,
+        },
+      ].sort((a, b) => a.startDate.localeCompare(b.startDate)),
+    );
+    setNewHiatusLabel('');
+    setNewHiatusStart('');
+    setNewHiatusEnd('');
+    setHiatusError('');
+  }
+
+  function handleRemoveHiatus(hiatusId: string) {
+    setHiatusRanges((prev) => prev.filter((h) => h.id !== hiatusId));
+  }
 
   function formatNotificationStatus(
     res: NotificationSyncResult,
@@ -203,7 +326,7 @@ export function SettingsModal({
     const prevNotif = resolveNotificationSettings(data.settings.notifications);
     const wasAnyNotifEnabled =
       prevNotif.dailyReminderEnabled || prevNotif.weeklyBackupEnabled;
-    const safeTotalDays = merintisTotalDays > 0 ? merintisTotalDays : 72;
+    const safeTotalDays = merintisTotalDays > 0 ? merintisTotalDays : 42;
 
     setIsSaving(true);
     try {
@@ -213,6 +336,9 @@ export function SettingsModal({
         targetActiveDays: safeTotalDays,
         merintisStartDate,
         merintisTotalDays: safeTotalDays,
+        dailyTargetPhases: dailyTargetPhases.map((p) => ({ ...p })),
+        weeklyOffDays: [...weeklyOffDays].sort((a, b) => a - b),
+        hiatusRanges: hiatusRanges.map((h) => ({ ...h })),
         theme,
         notifications: buildDraftNotificationSettings(),
       });
@@ -311,6 +437,11 @@ export function SettingsModal({
     setDailyTarget(pendingRestore.data.settings.dailyTarget);
     setMerintisStartDate(pendingRestore.data.settings.merintisStartDate);
     setMerintisTotalDays(pendingRestore.data.settings.merintisTotalDays);
+    setDailyTargetPhases(
+      (pendingRestore.data.settings.dailyTargetPhases ?? []).map((p) => ({ ...p })),
+    );
+    setWeeklyOffDays([...(pendingRestore.data.settings.weeklyOffDays ?? [])]);
+    setHiatusRanges((pendingRestore.data.settings.hiatusRanges ?? []).map((h) => ({ ...h })));
     setTheme(pendingRestore.data.settings.theme);
     setDailyReminderEnabled(restoredNotif.dailyReminderEnabled);
     setDailyReminderTime(restoredNotif.dailyReminderTime);
@@ -364,7 +495,7 @@ export function SettingsModal({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="setting-daily-target" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-              Target Harian
+              Target Harian Default (Stabil)
             </label>
             <div className="relative mt-1">
               <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-medium text-stone-400">
@@ -380,6 +511,9 @@ export function SettingsModal({
                 className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-2.5 pr-3 pl-9 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
               />
             </div>
+            <p className="mt-1 text-[11px] text-stone-500 dark:text-stone-400">
+              Dipakai otomatis jika tanggal hari ini berada di luar rentang fase di bawah.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -398,7 +532,7 @@ export function SettingsModal({
 
             <div className="min-w-0">
               <label htmlFor="setting-merintis-days" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                Total Hari
+                Total Hari Kerja
               </label>
               <input
                 id="setting-merintis-days"
@@ -406,9 +540,266 @@ export function SettingsModal({
                 inputMode="numeric"
                 value={merintisTotalDays === 0 ? '' : String(merintisTotalDays)}
                 onChange={(e) => setMerintisTotalDays(parseRupiahInput(e.target.value))}
-                placeholder="72"
+                placeholder="42"
                 className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-sm font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100 dark:focus:border-[#FB923C]"
               />
+            </div>
+          </div>
+
+          {/* Fase Target Harian Bertahap */}
+          <div className="space-y-2.5 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-[#1C1917] dark:text-stone-100">
+                  Fase Target Harian Bertahap
+                </h3>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                  Atur target beda per rentang tanggal (mis. fase ngebut → transisi → stabil)
+                </p>
+              </div>
+              {draftProjection.hasPhases && (
+                <button
+                  type="button"
+                  onClick={() => setMerintisTotalDays(draftProjection.totalWorkDays)}
+                  className="shrink-0 rounded-lg bg-[#FFF7ED] px-2 py-1 text-[10px] font-semibold text-[#C2410C] transition hover:bg-[#FFEDD5] dark:bg-orange-950/50 dark:text-[#FB923C]"
+                >
+                  Pakai {draftProjection.totalWorkDays} hr
+                </button>
+              )}
+            </div>
+
+            {draftProjection.phases.length > 0 && (
+              <div className="space-y-1.5">
+                {draftProjection.phases.map(({ phase, workDays, projectedIncome }) => (
+                  <div
+                    key={phase.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-stone-200/70 bg-white px-2.5 py-2 dark:border-stone-800 dark:bg-[#1F1B18]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-[#1C1917] dark:text-stone-100">
+                        {phase.label}
+                      </p>
+                      <p className="tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+                        {phase.startDate} s.d. {phase.endDate} · {workDays} hari kerja
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <div className="text-right">
+                        <p className="tabular-nums text-xs font-bold text-[#C2410C] dark:text-[#FB923C]">
+                          {formatRupiah(phase.dailyTarget)}/hr
+                        </p>
+                        <p className="tabular-nums text-[10px] text-stone-500 dark:text-stone-400">
+                          Est. {formatRupiah(projectedIncome)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePhase(phase.id)}
+                        aria-label={`Hapus fase ${phase.label}`}
+                        className="rounded-md px-1.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                <div className="flex items-center justify-between rounded-lg bg-[#FFF7ED] px-2.5 py-1.5 text-[11px] font-semibold text-[#C2410C] dark:bg-orange-950/40 dark:text-[#FB923C]">
+                  <span className="tabular-nums">
+                    Total {draftProjection.totalWorkDays} hari kerja ({draftProjection.totalOffDays} libur)
+                  </span>
+                  <span className="tabular-nums">
+                    +{formatRupiah(draftProjection.totalProjectedIncome)}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 border-t border-stone-200/70 pt-2.5 dark:border-stone-800">
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={newPhaseLabel}
+                  onChange={(e) => {
+                    setNewPhaseLabel(e.target.value);
+                    setPhaseError('');
+                  }}
+                  placeholder="Nama fase (mis. Ngebut)"
+                  aria-label="Nama fase target harian"
+                  className="w-full rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+                />
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-[11px] font-medium text-stone-400">
+                    Rp
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={formatInputRupiah(newPhaseTarget)}
+                    onChange={(e) => {
+                      setNewPhaseTarget(parseRupiahInput(e.target.value));
+                      setPhaseError('');
+                    }}
+                    placeholder="200.000"
+                    aria-label="Nominal target harian fase"
+                    className="tabular-nums w-full rounded-lg border border-stone-200/70 bg-white py-1.5 pr-2.5 pl-8 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  value={newPhaseStart}
+                  onChange={(e) => {
+                    setNewPhaseStart(e.target.value);
+                    setPhaseError('');
+                  }}
+                  aria-label="Tanggal mulai fase"
+                  className="tabular-nums w-full min-w-0 rounded-lg border border-stone-200/70 bg-white px-2 py-1.5 text-xs text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+                />
+                <input
+                  type="date"
+                  value={newPhaseEnd}
+                  onChange={(e) => {
+                    setNewPhaseEnd(e.target.value);
+                    setPhaseError('');
+                  }}
+                  aria-label="Tanggal selesai fase"
+                  className="tabular-nums w-full min-w-0 rounded-lg border border-stone-200/70 bg-white px-2 py-1.5 text-xs text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+                />
+              </div>
+              {phaseError && (
+                <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{phaseError}</p>
+              )}
+              <button
+                type="button"
+                onClick={handleAddPhase}
+                className="w-full rounded-lg border border-[#F97316]/40 bg-white py-1.5 text-xs font-semibold text-[#C2410C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:border-stone-700 dark:bg-[#1F1B18] dark:text-[#FB923C]"
+              >
+                + Tambah Fase Target
+              </button>
+            </div>
+          </div>
+
+          {/* Hari Libur Rutin & Blok Hiatus */}
+          <div className="space-y-3 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
+            <div>
+              <h3 className="text-xs font-semibold text-[#1C1917] dark:text-stone-100">
+                Hari Libur Mingguan Rutin
+              </h3>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                Tidak dianggap gagal target; pemasukan di hari libur tetap masuk &amp; jadi bonus.
+              </p>
+              <div
+                role="group"
+                aria-label="Pilih hari libur mingguan rutin"
+                className="mt-2 grid grid-cols-7 gap-1"
+              >
+                {WEEKDAY_OPTIONS.map((day) => {
+                  const isOff = weeklyOffDays.includes(day.value);
+                  return (
+                    <button
+                      key={day.value}
+                      type="button"
+                      aria-pressed={isOff}
+                      aria-label={`Libur ${day.full}`}
+                      onClick={() => handleToggleWeeklyOffDay(day.value)}
+                      className={`rounded-lg border py-1.5 text-[11px] font-semibold transition active:scale-[0.97] ${
+                        isOff
+                          ? 'border-[#C2410C] bg-[#C2410C] text-white'
+                          : 'border-stone-200/70 bg-white text-stone-500 hover:border-stone-300 dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-400'
+                      }`}
+                    >
+                      {day.short}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-stone-200/70 pt-2.5 dark:border-stone-800">
+              <div>
+                <h4 className="text-xs font-semibold text-[#1C1917] dark:text-stone-100">
+                  Blok Libur Panjang / Hiatus
+                </h4>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                  Rentang tanggal libur narik total (mis. fokus proyek GrowClie).
+                </p>
+              </div>
+
+              {hiatusRanges.length > 0 && (
+                <div className="space-y-1.5">
+                  {hiatusRanges.map((range) => (
+                    <div
+                      key={range.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-stone-200/70 bg-white px-2.5 py-2 dark:border-stone-800 dark:bg-[#1F1B18]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-[#1C1917] dark:text-stone-100">
+                          {range.label}
+                        </p>
+                        <p className="tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+                          {range.startDate} s.d. {range.endDate}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveHiatus(range.id)}
+                        aria-label={`Hapus hiatus ${range.label}`}
+                        className="shrink-0 rounded-md px-1.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <input
+                type="text"
+                maxLength={60}
+                value={newHiatusLabel}
+                onChange={(e) => {
+                  setNewHiatusLabel(e.target.value);
+                  setHiatusError('');
+                }}
+                placeholder="Alasan hiatus (mis. Fokus GrowClie)"
+                aria-label="Nama blok hiatus"
+                className="w-full rounded-lg border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  value={newHiatusStart}
+                  onChange={(e) => {
+                    setNewHiatusStart(e.target.value);
+                    setHiatusError('');
+                  }}
+                  aria-label="Tanggal mulai hiatus"
+                  className="tabular-nums w-full min-w-0 rounded-lg border border-stone-200/70 bg-white px-2 py-1.5 text-xs text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+                />
+                <input
+                  type="date"
+                  value={newHiatusEnd}
+                  onChange={(e) => {
+                    setNewHiatusEnd(e.target.value);
+                    setHiatusError('');
+                  }}
+                  aria-label="Tanggal selesai hiatus"
+                  className="tabular-nums w-full min-w-0 rounded-lg border border-stone-200/70 bg-white px-2 py-1.5 text-xs text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+                />
+              </div>
+              {hiatusError && (
+                <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{hiatusError}</p>
+              )}
+              <button
+                type="button"
+                onClick={handleAddHiatus}
+                className="w-full rounded-lg border border-[#F97316]/40 bg-white py-1.5 text-xs font-semibold text-[#C2410C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:border-stone-700 dark:bg-[#1F1B18] dark:text-[#FB923C]"
+              >
+                + Tambah Blok Hiatus
+              </button>
             </div>
           </div>
 

@@ -7,7 +7,10 @@ import type {
   FinancialTarget,
   FinanceSummary,
   MerintisProgress,
+  PhasedProjectionPhaseBreakdown,
+  PhasedProjectionSummary,
   ReconciliationStatus,
+  ResolvedDailyTarget,
   TargetAllocationStatus,
   TargetWaterfallItem,
   Transaction,
@@ -208,6 +211,7 @@ export function calculateFinanceSummary(data: FinanceSummaryInput): FinanceSumma
   let totalExecutedTargets = 0;
   let totalTargetsAmount = 0;
   for (const target of data.targets) {
+    if (target.onHold && !target.executed) continue;
     totalTargetsAmount += target.amount;
     if (target.executed) {
       totalExecutedTargets += target.actualPaidAmount ?? target.amount;
@@ -460,6 +464,204 @@ function parseUtcDayMs(isoDate: string): number | null {
   return dt.getTime();
 }
 
+function formatUtcIsoDate(ms: number): string {
+  const dt = new Date(ms);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getIsoWeekdayNumber(isoDate: string): number | null {
+  const ms = parseUtcDayMs(isoDate);
+  if (ms === null) return null;
+  // 1 = Minggu .. 7 = Sabtu (aligned with Capacitor LocalNotifications Weekday)
+  return new Date(ms).getUTCDay() + 1;
+}
+
+export type DailyTargetSettingsSlice = Pick<AppSettings, 'dailyTarget'> &
+  Partial<Pick<AppSettings, 'dailyTargetPhases' | 'weeklyOffDays' | 'hiatusRanges'>>;
+
+export function resolveDailyTargetForDate(
+  dateIso: string,
+  settings: DailyTargetSettingsSlice,
+): ResolvedDailyTarget {
+  const hiatusRanges = settings.hiatusRanges ?? [];
+  for (const range of hiatusRanges) {
+    if (range.startDate <= dateIso && dateIso <= range.endDate) {
+      return {
+        date: dateIso,
+        targetAmount: 0,
+        isOffDay: true,
+        isHiatus: true,
+        isWeeklyOffDay: false,
+        phaseLabel: null,
+        hiatusLabel: range.label,
+      };
+    }
+  }
+
+  const weekday = getIsoWeekdayNumber(dateIso);
+  const weeklyOffDays = settings.weeklyOffDays ?? [];
+  if (weekday !== null && weeklyOffDays.includes(weekday)) {
+    return {
+      date: dateIso,
+      targetAmount: 0,
+      isOffDay: true,
+      isHiatus: false,
+      isWeeklyOffDay: true,
+      phaseLabel: null,
+      hiatusLabel: null,
+    };
+  }
+
+  const phases = settings.dailyTargetPhases ?? [];
+  for (const phase of phases) {
+    if (phase.startDate <= dateIso && dateIso <= phase.endDate) {
+      return {
+        date: dateIso,
+        targetAmount: Math.max(0, Math.trunc(phase.dailyTarget)),
+        isOffDay: false,
+        isHiatus: false,
+        isWeeklyOffDay: false,
+        phaseLabel: phase.label,
+        hiatusLabel: null,
+      };
+    }
+  }
+
+  return {
+    date: dateIso,
+    targetAmount: Math.max(0, Math.trunc(settings.dailyTarget)),
+    isOffDay: false,
+    isHiatus: false,
+    isWeeklyOffDay: false,
+    phaseLabel: null,
+    hiatusLabel: null,
+  };
+}
+
+// Guard upper bound so extreme date spans in imported JSON cannot freeze the main thread
+const MAX_PROJECTION_DAYS = 1095;
+
+export function calculatePhasedProjection(params: {
+  settings: DailyTargetSettingsSlice;
+  currentFunds: number;
+  today?: string;
+  todayLoggedNet?: number;
+}): PhasedProjectionSummary {
+  const phases = [...(params.settings.dailyTargetPhases ?? [])].sort((a, b) =>
+    a.startDate.localeCompare(b.startDate),
+  );
+  const currentFunds = Math.trunc(params.currentFunds);
+
+  if (phases.length === 0) {
+    return {
+      hasPhases: false,
+      planStartDate: '',
+      planEndDate: '',
+      totalWorkDays: 0,
+      totalOffDays: 0,
+      totalProjectedIncome: 0,
+      remainingWorkDays: 0,
+      remainingProjectedIncome: 0,
+      projectedTotalFunds: currentFunds,
+      phases: [],
+    };
+  }
+
+  const breakdowns: PhasedProjectionPhaseBreakdown[] = [];
+  let planStartDate = phases[0].startDate;
+  let planEndDate = phases[0].endDate;
+
+  for (const phase of phases) {
+    if (phase.startDate < planStartDate) planStartDate = phase.startDate;
+    if (phase.endDate > planEndDate) planEndDate = phase.endDate;
+
+    const startMs = parseUtcDayMs(phase.startDate);
+    const endMs = parseUtcDayMs(phase.endDate);
+    let workDays = 0;
+    let offDays = 0;
+    let projectedIncome = 0;
+
+    if (startMs !== null && endMs !== null && endMs >= startMs) {
+      const spanDays = Math.min(
+        MAX_PROJECTION_DAYS,
+        Math.floor((endMs - startMs) / 86_400_000) + 1,
+      );
+      for (let i = 0; i < spanDays; i += 1) {
+        const iso = formatUtcIsoDate(startMs + i * 86_400_000);
+        const resolved = resolveDailyTargetForDate(iso, params.settings);
+        if (resolved.isOffDay) {
+          offDays += 1;
+        } else {
+          workDays += 1;
+          projectedIncome += resolved.targetAmount;
+        }
+      }
+    }
+
+    breakdowns.push({ phase, workDays, offDays, projectedIncome });
+  }
+
+  // Deduplicate calendar dates across phases for accurate overall & remaining totals
+  const planStartMs = parseUtcDayMs(planStartDate);
+  const planEndMs = parseUtcDayMs(planEndDate);
+  let totalWorkDays = 0;
+  let totalOffDays = 0;
+  let totalProjectedIncome = 0;
+  let remainingWorkDays = 0;
+  let remainingProjectedIncome = 0;
+
+  const todayIso = params.today && parseUtcDayMs(params.today) !== null ? params.today : null;
+  const todayLoggedNet = Math.max(0, Math.trunc(params.todayLoggedNet ?? 0));
+
+  if (planStartMs !== null && planEndMs !== null && planEndMs >= planStartMs) {
+    const spanDays = Math.min(
+      MAX_PROJECTION_DAYS,
+      Math.floor((planEndMs - planStartMs) / 86_400_000) + 1,
+    );
+    for (let i = 0; i < spanDays; i += 1) {
+      const iso = formatUtcIsoDate(planStartMs + i * 86_400_000);
+      const inAnyPhase = phases.some((p) => p.startDate <= iso && iso <= p.endDate);
+      if (!inAnyPhase) continue;
+
+      const resolved = resolveDailyTargetForDate(iso, params.settings);
+      if (resolved.isOffDay) {
+        totalOffDays += 1;
+        continue;
+      }
+
+      totalWorkDays += 1;
+      totalProjectedIncome += resolved.targetAmount;
+
+      if (!todayIso || iso > todayIso) {
+        remainingWorkDays += 1;
+        remainingProjectedIncome += resolved.targetAmount;
+      } else if (iso === todayIso) {
+        const remainingToday = Math.max(0, resolved.targetAmount - todayLoggedNet);
+        if (remainingToday > 0) {
+          remainingWorkDays += 1;
+          remainingProjectedIncome += remainingToday;
+        }
+      }
+    }
+  }
+
+  return {
+    hasPhases: true,
+    planStartDate,
+    planEndDate,
+    totalWorkDays,
+    totalOffDays,
+    totalProjectedIncome,
+    remainingWorkDays,
+    remainingProjectedIncome,
+    projectedTotalFunds: currentFunds + remainingProjectedIncome,
+    phases: breakdowns,
+  };
+}
+
 export function calculateMerintisProgress(params: {
   startDate: string;
   totalDays: number;
@@ -515,6 +717,16 @@ export function calculateTargetWaterfall(
         remaining: 0,
         progressPercent: 100,
         status: 'SELESAI' as TargetAllocationStatus,
+      };
+    }
+
+    if (target.onHold) {
+      return {
+        target,
+        allocated: 0,
+        remaining: target.amount,
+        progressPercent: 0,
+        status: 'HOLD' as TargetAllocationStatus,
       };
     }
 

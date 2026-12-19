@@ -23,8 +23,10 @@ import {
   type CategoryIconKey,
   type CategoryType,
   type DailyLog,
+  type DailyTargetPhase,
   type DayStatus,
   type FinancialTarget,
+  type HiatusRange,
   type NotificationSettings,
   type NotificationSoundMode,
   type ResolvedNotificationSettings,
@@ -125,13 +127,48 @@ export function resolveNotificationSettings(
   };
 }
 
+export const DEFAULT_DAILY_TARGET_PHASES: readonly DailyTargetPhase[] = [
+  {
+    id: 'phase-1',
+    label: 'Fase 1 (Ngebut)',
+    startDate: '2026-12-20',
+    endDate: '2026-12-25',
+    dailyTarget: 200000,
+  },
+  {
+    id: 'phase-2',
+    label: 'Fase 2 (Transisi)',
+    startDate: '2026-12-26',
+    endDate: '2026-12-31',
+    dailyTarget: 150000,
+  },
+  {
+    id: 'phase-3',
+    label: 'Fase 3 (Standar)',
+    startDate: '2027-01-01',
+    endDate: '2027-02-06',
+    dailyTarget: 120000,
+  },
+];
+
+export const DEFAULT_WEEKLY_OFF_DAYS: readonly number[] = [5];
+
+export const DEFAULT_HIATUS_RANGES: readonly HiatusRange[] = [
+  {
+    id: 'hiatus-growclie',
+    label: 'Hiatus Narik (Fokus GrowClie)',
+    startDate: '2027-02-07',
+    endDate: '2027-03-14',
+  },
+];
+
 export const DEFAULT_SETTINGS: AppSettings = {
   dailyTarget: 120000,
-  targetActiveDays: 72,
+  targetActiveDays: 42,
   theme: 'light',
   targetLayout: '1-col',
   merintisStartDate: '',
-  merintisTotalDays: 72,
+  merintisTotalDays: 42,
 };
 
 export const DEFAULT_WALLETS: readonly Wallet[] = [
@@ -206,6 +243,9 @@ export function createDefaultAppData(now: Date = new Date()): AppData {
     settings: {
       ...DEFAULT_SETTINGS,
       merintisStartDate: formatLocalIsoDate(now),
+      dailyTargetPhases: DEFAULT_DAILY_TARGET_PHASES.map((phase) => ({ ...phase })),
+      weeklyOffDays: [...DEFAULT_WEEKLY_OFF_DAYS],
+      hiatusRanges: DEFAULT_HIATUS_RANGES.map((range) => ({ ...range })),
     },
     wallets: DEFAULT_WALLETS.map((wallet) => ({ ...wallet })),
     targets: cloneSeedTargets(),
@@ -327,6 +367,9 @@ function validateTargets(raw: unknown): ValidationResult<FinancialTarget[]> {
     if (item.actualPaidAmount !== undefined && !isNonNegativeInt(item.actualPaidAmount)) {
       return fail(`targets[${i}].actualPaidAmount harus bilangan bulat >= 0.`);
     }
+    if (item.onHold !== undefined && typeof item.onHold !== 'boolean') {
+      return fail(`targets[${i}].onHold harus boolean.`);
+    }
     targetIds.add(item.id);
     const target: FinancialTarget = {
       id: item.id,
@@ -348,6 +391,9 @@ function validateTargets(raw: unknown): ValidationResult<FinancialTarget[]> {
     }
     if (item.actualPaidAmount !== undefined) {
       target.actualPaidAmount = item.actualPaidAmount;
+    }
+    if (item.onHold !== undefined) {
+      target.onHold = item.onHold;
     }
     targets.push(target);
   }
@@ -849,6 +895,108 @@ function validateNotificationSettings(raw: unknown): ValidationResult<Notificati
   return { ok: true, data };
 }
 
+function validateDailyTargetPhases(raw: unknown): ValidationResult<DailyTargetPhase[]> {
+  if (!Array.isArray(raw)) {
+    return fail('settings.dailyTargetPhases harus berupa array.');
+  }
+  const seenIds = new Set<string>();
+  const phases: DailyTargetPhase[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!isRecord(item)) return fail(`settings.dailyTargetPhases[${i}] harus berupa objek.`);
+    if (!isNonEmptyString(item.id)) {
+      return fail(`settings.dailyTargetPhases[${i}].id tidak boleh kosong.`);
+    }
+    const cleanId = item.id.trim();
+    if (seenIds.has(cleanId)) {
+      return fail(`settings.dailyTargetPhases[${i}].id duplikat: "${cleanId}".`);
+    }
+    if (!isNonEmptyString(item.label)) {
+      return fail(`settings.dailyTargetPhases[${i}].label tidak boleh kosong.`);
+    }
+    if (!isValidIsoDate(item.startDate)) {
+      return fail(`settings.dailyTargetPhases[${i}].startDate harus tanggal valid YYYY-MM-DD.`);
+    }
+    if (!isValidIsoDate(item.endDate)) {
+      return fail(`settings.dailyTargetPhases[${i}].endDate harus tanggal valid YYYY-MM-DD.`);
+    }
+    if (item.endDate < item.startDate) {
+      return fail(`settings.dailyTargetPhases[${i}].endDate tidak boleh sebelum startDate.`);
+    }
+    if (!isNonNegativeInt(item.dailyTarget)) {
+      return fail(`settings.dailyTargetPhases[${i}].dailyTarget harus bilangan bulat >= 0.`);
+    }
+    seenIds.add(cleanId);
+    phases.push({
+      id: cleanId,
+      label: item.label.trim(),
+      startDate: item.startDate,
+      endDate: item.endDate,
+      dailyTarget: item.dailyTarget,
+    });
+  }
+  return { ok: true, data: phases };
+}
+
+function validateWeeklyOffDays(raw: unknown): ValidationResult<number[]> {
+  if (!Array.isArray(raw)) {
+    return fail('settings.weeklyOffDays harus berupa array hari (1-7).');
+  }
+  const seen = new Set<number>();
+  const days: number[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const d = raw[i];
+    if (!isWeekdayNumber(d)) {
+      return fail(`settings.weeklyOffDays[${i}] harus bilangan bulat 1-7.`);
+    }
+    if (!seen.has(d)) {
+      seen.add(d);
+      days.push(d);
+    }
+  }
+  days.sort((a, b) => a - b);
+  return { ok: true, data: days };
+}
+
+function validateHiatusRanges(raw: unknown): ValidationResult<HiatusRange[]> {
+  if (!Array.isArray(raw)) {
+    return fail('settings.hiatusRanges harus berupa array.');
+  }
+  const seenIds = new Set<string>();
+  const ranges: HiatusRange[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!isRecord(item)) return fail(`settings.hiatusRanges[${i}] harus berupa objek.`);
+    if (!isNonEmptyString(item.id)) {
+      return fail(`settings.hiatusRanges[${i}].id tidak boleh kosong.`);
+    }
+    const cleanId = item.id.trim();
+    if (seenIds.has(cleanId)) {
+      return fail(`settings.hiatusRanges[${i}].id duplikat: "${cleanId}".`);
+    }
+    if (!isNonEmptyString(item.label)) {
+      return fail(`settings.hiatusRanges[${i}].label tidak boleh kosong.`);
+    }
+    if (!isValidIsoDate(item.startDate)) {
+      return fail(`settings.hiatusRanges[${i}].startDate harus tanggal valid YYYY-MM-DD.`);
+    }
+    if (!isValidIsoDate(item.endDate)) {
+      return fail(`settings.hiatusRanges[${i}].endDate harus tanggal valid YYYY-MM-DD.`);
+    }
+    if (item.endDate < item.startDate) {
+      return fail(`settings.hiatusRanges[${i}].endDate tidak boleh sebelum startDate.`);
+    }
+    seenIds.add(cleanId);
+    ranges.push({
+      id: cleanId,
+      label: item.label.trim(),
+      startDate: item.startDate,
+      endDate: item.endDate,
+    });
+  }
+  return { ok: true, data: ranges };
+}
+
 function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppData> {
   if (typeof raw.exportedAt !== 'string') {
     return fail('Field exportedAt harus berupa string.');
@@ -864,6 +1012,9 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
     targetLayout,
     merintisStartDate,
     merintisTotalDays,
+    dailyTargetPhases,
+    weeklyOffDays,
+    hiatusRanges,
     notifications,
   } = raw.settings;
 
@@ -887,6 +1038,27 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
   }
   if (!isNonNegativeInt(merintisTotalDays)) {
     return fail('settings.merintisTotalDays harus bilangan bulat >= 0.');
+  }
+
+  let validatedPhases: DailyTargetPhase[] | undefined;
+  if (dailyTargetPhases !== undefined) {
+    const phasesRes = validateDailyTargetPhases(dailyTargetPhases);
+    if (!phasesRes.ok) return phasesRes;
+    validatedPhases = phasesRes.data;
+  }
+
+  let validatedWeeklyOffDays: number[] | undefined;
+  if (weeklyOffDays !== undefined) {
+    const offRes = validateWeeklyOffDays(weeklyOffDays);
+    if (!offRes.ok) return offRes;
+    validatedWeeklyOffDays = offRes.data;
+  }
+
+  let validatedHiatusRanges: HiatusRange[] | undefined;
+  if (hiatusRanges !== undefined) {
+    const hiatusRes = validateHiatusRanges(hiatusRanges);
+    if (!hiatusRes.ok) return hiatusRes;
+    validatedHiatusRanges = hiatusRes.data;
   }
 
   let validatedNotifications: NotificationSettings | undefined;
@@ -940,6 +1112,15 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
     merintisStartDate,
     merintisTotalDays,
   };
+  if (validatedPhases !== undefined) {
+    validatedSettings.dailyTargetPhases = validatedPhases;
+  }
+  if (validatedWeeklyOffDays !== undefined) {
+    validatedSettings.weeklyOffDays = validatedWeeklyOffDays;
+  }
+  if (validatedHiatusRanges !== undefined) {
+    validatedSettings.hiatusRanges = validatedHiatusRanges;
+  }
   if (validatedNotifications !== undefined) {
     validatedSettings.notifications = validatedNotifications;
   }

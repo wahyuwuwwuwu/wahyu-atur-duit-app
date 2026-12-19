@@ -3,11 +3,20 @@
   "exportedAt": "2026-12-14T19:30:00+07:00",
   "settings": {
     "dailyTarget": 120000,
-    "targetActiveDays": 72,
+    "targetActiveDays": 42,
     "theme": "light",
     "targetLayout": "1-col",
-    "merintisStartDate": "2026-12-14",
-    "merintisTotalDays": 72,
+    "merintisStartDate": "2026-12-20",
+    "merintisTotalDays": 42,
+    "dailyTargetPhases": [
+      { "id": "phase-1", "label": "Fase 1 (Ngebut)", "startDate": "2026-12-20", "endDate": "2026-12-25", "dailyTarget": 200000 },
+      { "id": "phase-2", "label": "Fase 2 (Transisi)", "startDate": "2026-12-26", "endDate": "2026-12-31", "dailyTarget": 150000 },
+      { "id": "phase-3", "label": "Fase 3 (Standar)", "startDate": "2027-01-01", "endDate": "2027-02-06", "dailyTarget": 120000 }
+    ],
+    "weeklyOffDays": [5],
+    "hiatusRanges": [
+      { "id": "hiatus-growclie", "label": "Hiatus Narik (Fokus GrowClie)", "startDate": "2027-02-07", "endDate": "2027-03-14" }
+    ],
     "notifications": {
       "dailyReminderEnabled": false,
       "dailyReminderTime": "20:00",
@@ -41,7 +50,8 @@
       "executed": false,
       "executedAt": null,
       "note": "",
-      "paidFromVault": false
+      "paidFromVault": false,
+      "onHold": false
     }
   ],
   "categories": [

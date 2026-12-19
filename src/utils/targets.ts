@@ -14,6 +14,7 @@ export interface TargetInput {
   imageDataUrl?: string;
   note?: string;
   executedAt?: string | null;
+  onHold?: boolean;
 }
 
 export interface CompleteTargetOptions {
@@ -109,6 +110,11 @@ export function upsertTarget(
   if (cleanNote) {
     targetItem.note = cleanNote;
   }
+  const resolvedOnHold =
+    input.onHold !== undefined ? input.onHold : Boolean(existing?.onHold);
+  if (resolvedOnHold && !targetItem.executed) {
+    targetItem.onHold = true;
+  }
 
   const insertIndex = Math.max(0, Math.min(withoutExisting.length, resolvedOrder - 1));
   const next = [...withoutExisting];
@@ -165,6 +171,7 @@ export function completeTargetWithVaultSync(
       executedAt: executedAtIso,
       paidFromVault: shouldDeduct,
     };
+    delete updated.onHold;
     if (paidAmount !== t.amount) {
       updated.actualPaidAmount = paidAmount;
     } else {
@@ -286,6 +293,22 @@ export function toggleTargetExecuted(
       executed: nextExecuted,
       executedAt: nextExecuted ? executedAtIso : null,
     };
+  });
+}
+
+export function toggleTargetOnHold(
+  targets: readonly FinancialTarget[],
+  targetId: string,
+): FinancialTarget[] {
+  return targets.map((target) => {
+    if (target.id !== targetId || target.executed) return target;
+    const next: FinancialTarget = { ...target };
+    if (target.onHold) {
+      delete next.onHold;
+    } else {
+      next.onHold = true;
+    }
+    return next;
   });
 }
 

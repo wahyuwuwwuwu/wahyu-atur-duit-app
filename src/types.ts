@@ -116,6 +116,21 @@ export interface ResolvedNotificationSettings {
   soundMode: NotificationSoundMode;
 }
 
+export interface DailyTargetPhase {
+  id: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  dailyTarget: number;
+}
+
+export interface HiatusRange {
+  id: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+}
+
 export interface AppSettings {
   dailyTarget: number;
   targetActiveDays: number;
@@ -123,6 +138,9 @@ export interface AppSettings {
   targetLayout: TargetLayout;
   merintisStartDate: string;
   merintisTotalDays: number;
+  dailyTargetPhases?: DailyTargetPhase[];
+  weeklyOffDays?: number[];
+  hiatusRanges?: HiatusRange[];
   notifications?: NotificationSettings;
 }
 
@@ -153,6 +171,7 @@ export interface FinancialTarget {
   note?: string;
   paidFromVault?: boolean;
   actualPaidAmount?: number;
+  onHold?: boolean;
 }
 
 export interface Category {
@@ -230,7 +249,43 @@ export interface DailyLogSummary {
   targetStatus: DailyTargetStatus;
 }
 
-export type TargetAllocationStatus = 'SELESAI' | 'NONAKTIF' | 'SIAP BAYAR' | 'PROSES' | 'ANTRI';
+export type TargetAllocationStatus =
+  | 'SELESAI'
+  | 'HOLD'
+  | 'NONAKTIF'
+  | 'SIAP BAYAR'
+  | 'PROSES'
+  | 'ANTRI';
+
+export interface ResolvedDailyTarget {
+  date: string;
+  targetAmount: number;
+  isOffDay: boolean;
+  isHiatus: boolean;
+  isWeeklyOffDay: boolean;
+  phaseLabel: string | null;
+  hiatusLabel: string | null;
+}
+
+export interface PhasedProjectionPhaseBreakdown {
+  phase: DailyTargetPhase;
+  workDays: number;
+  offDays: number;
+  projectedIncome: number;
+}
+
+export interface PhasedProjectionSummary {
+  hasPhases: boolean;
+  planStartDate: string;
+  planEndDate: string;
+  totalWorkDays: number;
+  totalOffDays: number;
+  totalProjectedIncome: number;
+  remainingWorkDays: number;
+  remainingProjectedIncome: number;
+  projectedTotalFunds: number;
+  phases: PhasedProjectionPhaseBreakdown[];
+}
 
 export interface TargetWaterfallItem {
   target: FinancialTarget;

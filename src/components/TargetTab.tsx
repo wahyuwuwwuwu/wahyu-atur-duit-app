@@ -43,6 +43,7 @@ interface TargetTabProps {
     deductFromVault: boolean;
   }) => void;
   onUndoTarget: (options: { targetId: string; refundToVault: boolean }) => void;
+  onToggleOnHold: (targetId: string) => void;
   onMoveOrder: (targetId: string, direction: 'up' | 'down') => void;
   onDeleteTarget: (targetId: string) => void;
 }
@@ -83,6 +84,12 @@ function statusMeta(status: TargetAllocationStatus): {
         badgeClass: 'bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-400',
         barClass: 'bg-stone-200 dark:bg-stone-700',
       };
+    case 'HOLD':
+      return {
+        label: 'Hold',
+        badgeClass: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
+        barClass: 'bg-stone-300 dark:bg-stone-700',
+      };
   }
 }
 
@@ -97,12 +104,13 @@ export function TargetTab({
   onUpsertTarget,
   onCompleteTarget,
   onUndoTarget,
+  onToggleOnHold,
   onMoveOrder,
   onDeleteTarget,
 }: TargetTabProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
 
-  const [viewTab, setViewTab] = useState<'active' | 'completed'>('active');
+  const [viewTab, setViewTab] = useState<'active' | 'completed' | 'hold'>('active');
   const [selectedDotId, setSelectedDotId] = useState<string | null>(null);
 
   // Add / Edit modal state
@@ -113,6 +121,7 @@ export function TargetTab({
   const [amount, setAmount] = useState(0);
   const [order, setOrder] = useState(1);
   const [note, setNote] = useState('');
+  const [onHoldEdit, setOnHoldEdit] = useState(false);
   const [executedDateEdit, setExecutedDateEdit] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | undefined>(undefined);
   const [imageProcessing, setImageProcessing] = useState(false);
@@ -136,16 +145,26 @@ export function TargetTab({
     [targets, vaultBalance],
   );
 
-  const activeItems = useMemo(
-    () => waterfall.filter((w) => !w.target.executed),
+  const nonHeldWaterfall = useMemo(
+    () => waterfall.filter((w) => !w.target.onHold || w.target.executed),
     [waterfall],
+  );
+
+  const activeItems = useMemo(
+    () => nonHeldWaterfall.filter((w) => !w.target.executed),
+    [nonHeldWaterfall],
   );
 
   const completedItems = useMemo(
     () =>
-      waterfall
+      nonHeldWaterfall
         .filter((w) => w.target.executed)
         .sort((a, b) => (b.target.executedAt ?? '').localeCompare(a.target.executedAt ?? '')),
+    [nonHeldWaterfall],
+  );
+
+  const heldItems = useMemo(
+    () => waterfall.filter((w) => !w.target.executed && Boolean(w.target.onHold)),
     [waterfall],
   );
 
@@ -166,6 +185,7 @@ export function TargetTab({
     setAmount(0);
     setOrder(targets.length + 1);
     setNote('');
+    setOnHoldEdit(viewTab === 'hold');
     setExecutedDateEdit('');
     setImageDataUrl(undefined);
     setImageError('');
@@ -182,6 +202,7 @@ export function TargetTab({
     setAmount(target.amount);
     setOrder(target.order);
     setNote(target.note ?? '');
+    setOnHoldEdit(Boolean(target.onHold));
     setExecutedDateEdit(target.executedAt?.slice(0, 10) ?? '');
     setImageDataUrl(target.imageDataUrl);
     setImageError('');
@@ -248,6 +269,7 @@ export function TargetTab({
       note: note.trim(),
       imageDataUrl,
       executedAt: nextExecutedAt,
+      onHold: editingTarget?.executed ? false : onHoldEdit,
     });
     setFeedback(
       editingTarget ? `Target "${name.trim()}" diperbarui.` : `Target "${name.trim()}" ditambahkan.`,
@@ -284,11 +306,11 @@ export function TargetTab({
 
   const inspectedDotItem = useMemo(
     () =>
-      waterfall.find((w) => w.target.id === selectedDotId) ??
+      nonHeldWaterfall.find((w) => w.target.id === selectedDotId) ??
       focusItem ??
       completedItems[0] ??
       null,
-    [waterfall, selectedDotId, focusItem, completedItems],
+    [nonHeldWaterfall, selectedDotId, focusItem, completedItems],
   );
 
   const inspectedEstDays =
@@ -328,10 +350,11 @@ export function TargetTab({
             </div>
             <div className="text-right">
               <span className="tabular-nums inline-block rounded-lg bg-[#C2410C] px-2.5 py-1 text-xs font-semibold text-white shadow-xs">
-                {completedItems.length}/{targets.length} Tercapai
+                {completedItems.length}/{nonHeldWaterfall.length} Tercapai
               </span>
               <p className="tabular-nums mt-1 text-[11px] font-semibold text-[#C2410C] dark:text-[#FB923C]">
                 Progres {summary.overallProgressPercent}%
+                {heldItems.length > 0 ? ` · ${heldItems.length} Hold` : ''}
               </p>
             </div>
           </div>
@@ -344,8 +367,8 @@ export function TargetTab({
           </div>
         </div>
 
-        {/* Symmetrical Milestone Dots Grid (grid-cols-8 -> 16 target = 2 baris rata simetris) */}
-        {waterfall.length > 0 && (
+        {/* Symmetrical Milestone Dots Grid */}
+        {nonHeldWaterfall.length > 0 && (
           <div className="border-t border-stone-200/70 bg-stone-50/70 p-4 dark:border-stone-800 dark:bg-[#161311]">
             <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
               <span className="font-semibold text-[#1C1917] dark:text-stone-200">
@@ -355,11 +378,13 @@ export function TargetTab({
             </div>
 
             <div
-              className="mt-3 grid grid-cols-8 gap-y-2.5 gap-x-1.5"
+              className={`mt-3 grid gap-y-2.5 gap-x-1.5 ${
+                nonHeldWaterfall.length <= 12 ? 'grid-cols-6' : 'grid-cols-8'
+              }`}
               role="list"
               aria-label="Titik progres target"
             >
-              {waterfall.map((item) => {
+              {nonHeldWaterfall.map((item) => {
                 const isDone = item.target.executed;
                 const isFocus = focusItem?.target.id === item.target.id;
                 const isReady = item.status === 'SIAP BAYAR';
@@ -575,6 +600,16 @@ export function TargetTab({
                 )}
                 <button
                   type="button"
+                  onClick={() => {
+                    onToggleOnHold(focusItem.target.id);
+                    setFeedback(`"${focusItem.target.name}" dipindahkan ke Hold / Pengingat.`);
+                  }}
+                  className="rounded-lg px-2 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                >
+                  Hold
+                </button>
+                <button
+                  type="button"
                   onClick={() => openEditForm(focusItem.target)}
                   className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-600 transition hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
                 >
@@ -586,7 +621,7 @@ export function TargetTab({
         </section>
       )}
 
-      {/* Switcher: Target Aktif vs Riwayat Tercapai (+ Layout Toggle on Aktif) */}
+      {/* Switcher: Target Aktif vs Tercapai vs Hold (+ Layout Toggle on Aktif) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="tablist"
@@ -598,26 +633,39 @@ export function TargetTab({
             role="tab"
             aria-selected={viewTab === 'active'}
             onClick={() => setViewTab('active')}
-            className={`tabular-nums rounded-lg px-3 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
+            className={`tabular-nums rounded-lg px-2.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
               viewTab === 'active'
                 ? 'bg-[#C2410C] text-white'
                 : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
-            Antrian Aktif ({queuedActiveItems.length})
+            Aktif ({queuedActiveItems.length})
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={viewTab === 'completed'}
             onClick={() => setViewTab('completed')}
-            className={`tabular-nums rounded-lg px-3 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
+            className={`tabular-nums rounded-lg px-2.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
               viewTab === 'completed'
                 ? 'bg-[#C2410C] text-white'
                 : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
             Tercapai ({completedItems.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewTab === 'hold'}
+            onClick={() => setViewTab('hold')}
+            className={`tabular-nums rounded-lg px-2.5 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
+              viewTab === 'hold'
+                ? 'bg-[#C2410C] text-white'
+                : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+            }`}
+          >
+            Hold ({heldItems.length})
           </button>
         </div>
 
@@ -802,6 +850,16 @@ export function TargetTab({
                             }`}
                           >
                             Selesai
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onToggleOnHold(target.id);
+                              setFeedback(`"${target.name}" dipindahkan ke Hold / Pengingat.`);
+                            }}
+                            className="rounded-lg px-1.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                          >
+                            Hold
                           </button>
                           <button
                             type="button"
@@ -1034,6 +1092,115 @@ export function TargetTab({
         </section>
       )}
 
+      {/* View 3: Hold / Pengingat (Excluded from Active Totals) */}
+      {viewTab === 'hold' && (
+        <section aria-label="Target Hold dan Pengingat" className="space-y-3">
+          <p className="rounded-xl border border-stone-200/70 bg-stone-50/90 px-3 py-2 text-[11px] leading-relaxed text-stone-600 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-400">
+            Target di bagian <strong className="font-semibold text-[#1C1917] dark:text-stone-200">Hold / Pengingat</strong> tidak ikut dihitung dalam total target aktif maupun progress bar utama. Aktifkan kembali kapan saja saat siap dikejar.
+          </p>
+
+          {heldItems.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center dark:border-stone-800 dark:bg-[#1F1B18]/60">
+              <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
+                Belum ada target di daftar Hold / Pengingat
+              </p>
+              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                Ketuk tombol Hold pada target aktif atau tambah target baru dengan status Hold.
+              </p>
+            </div>
+          ) : (
+            heldItems.map(({ target }) => {
+              const isConfirmDelete = confirmDeleteId === target.id;
+              return (
+                <article
+                  key={target.id}
+                  className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-xs dark:border-amber-900/50 dark:bg-[#1F1B18]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="inline-block rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                        Hold / Pengingat
+                      </span>
+                      <h3 className="mt-1.5 text-sm font-semibold text-[#1C1917] dark:text-stone-100">
+                        {target.name}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                        {target.deadline || 'Fleksibel'}
+                      </p>
+                    </div>
+                    <p className="tabular-nums shrink-0 text-sm font-bold text-[#1C1917] dark:text-stone-100">
+                      {formatRupiah(target.amount)}
+                    </p>
+                  </div>
+
+                  {target.note && (
+                    <p className="mt-2 text-xs text-stone-600 dark:text-stone-300">{target.note}</p>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-2.5 dark:border-stone-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleOnHold(target.id);
+                        setFeedback(`"${target.name}" diaktifkan kembali ke Target Aktif.`);
+                      }}
+                      className="rounded-xl bg-[#C2410C] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
+                    >
+                      Aktifkan Kembali
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(target)}
+                        className="rounded-lg px-2 py-1 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(isConfirmDelete ? null : target.id)}
+                        aria-label={`Hapus ${target.name}`}
+                        className="rounded-lg p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
+                      >
+                        <TrashIcon className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isConfirmDelete && (
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-xs dark:bg-red-950/40">
+                      <span className="font-medium text-red-700 dark:text-red-300">
+                        Hapus pengingat ini?
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteTarget(target.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white"
+                        >
+                          Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-lg px-2 py-1 text-xs text-stone-600 dark:text-stone-300"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          )}
+        </section>
+      )}
+
       {/* Modal Tambah / Edit Target (Portal Bottom Sheet — langsung pas layar) */}
       {formOpen && (
         <ModalSheet
@@ -1235,6 +1402,25 @@ export function TargetTab({
                   className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
                 />
               </div>
+
+              {!editingTarget?.executed && (
+                <label className="flex items-start gap-2.5 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 text-xs dark:border-stone-800 dark:bg-[#161311]">
+                  <input
+                    type="checkbox"
+                    checked={onHoldEdit}
+                    onChange={(e) => setOnHoldEdit(e.target.checked)}
+                    className="mt-0.5 accent-[#C2410C]"
+                  />
+                  <span>
+                    <span className="block font-semibold text-[#1C1917] dark:text-stone-100">
+                      Simpan sebagai Hold / Pengingat
+                    </span>
+                    <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                      Tidak masuk total target aktif dan progress bar utama
+                    </span>
+                  </span>
+                </label>
+              )}
 
               {formError && (
                 <p className="text-xs font-medium text-red-600 dark:text-red-400">{formError}</p>

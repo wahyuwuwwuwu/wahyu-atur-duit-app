@@ -18,12 +18,15 @@ import {
   calculateDailyLogSummary,
   calculateFinanceSummary,
   calculateMerintisProgress,
+  calculatePhasedProjection,
   calculateTargetWaterfall,
   calculateTransactionSummary,
   calculateWalletReconciliation,
   deleteTransactionWithWalletSync,
   formatRupiah,
+  getIsoWeekdayNumber,
   getVaultBalances,
+  resolveDailyTargetForDate,
   revertTransactionFromWallets,
   updateTransactionWithWalletSync,
 } from './finance';
@@ -56,14 +59,19 @@ function makeTarget(overrides: Partial<FinancialTarget> = {}): FinancialTarget {
 }
 
 describe('SEED_TARGETS', () => {
-  it('contains 16 targets totaling Rp8.631.000 with unique sequential orders', () => {
-    expect(SEED_TARGETS).toHaveLength(16);
+  it('contains 11 active targets totaling Rp5.856.000 and 2 hold targets with unique sequential orders', () => {
+    expect(SEED_TARGETS).toHaveLength(13);
 
-    const total = SEED_TARGETS.reduce((sum, t) => sum + t.amount, 0);
-    expect(total).toBe(8631000);
+    const activeTargets = SEED_TARGETS.filter((t) => !t.onHold);
+    const holdTargets = SEED_TARGETS.filter((t) => t.onHold);
+    expect(activeTargets).toHaveLength(11);
+    expect(holdTargets).toHaveLength(2);
+
+    const activeTotal = activeTargets.reduce((sum, t) => sum + t.amount, 0);
+    expect(activeTotal).toBe(5856000);
 
     const ids = new Set(SEED_TARGETS.map((t) => t.id));
-    expect(ids.size).toBe(16);
+    expect(ids.size).toBe(13);
 
     SEED_TARGETS.forEach((target, idx) => {
       expect(target.order).toBe(idx + 1);
@@ -302,19 +310,25 @@ describe('calculateTargetWaterfall', () => {
 
   it('never allocates negative amounts when availableBalance is negative or zero', () => {
     const result = calculateTargetWaterfall(SEED_TARGETS, -50000);
-    expect(result).toHaveLength(16);
+    expect(result).toHaveLength(13);
     for (const item of result) {
       expect(item.allocated).toBe(0);
-      expect(item.status).toBe('ANTRI');
+      expect(item.status).toBe(item.target.onHold ? 'HOLD' : 'ANTRI');
     }
   });
 
-  it('caps all allocations at target.amount when balance exceeds total targets', () => {
+  it('caps all active allocations at target.amount while keeping onHold targets at HOLD without consuming balance', () => {
     const result = calculateTargetWaterfall(SEED_TARGETS, 10000000);
     for (const item of result) {
-      expect(item.allocated).toBe(item.target.amount);
-      expect(item.remaining).toBe(0);
-      expect(item.status).toBe('SIAP BAYAR');
+      if (item.target.onHold) {
+        expect(item.allocated).toBe(0);
+        expect(item.remaining).toBe(item.target.amount);
+        expect(item.status).toBe('HOLD');
+      } else {
+        expect(item.allocated).toBe(item.target.amount);
+        expect(item.remaining).toBe(0);
+        expect(item.status).toBe('SIAP BAYAR');
+      }
     }
   });
 });
@@ -688,5 +702,132 @@ describe('v2 categories, transactions, wallet sync & merintis progress', () => {
     expect(res.wallets.find((w) => w.id === 'jago')?.balance).toBe(105000);
     expect(res.wallets.find((w) => w.id === 'cash')?.balance).toBe(200000);
     expect(res.wallets.find((w) => w.id === 'shopeepay')?.balance).toBe(35000);
+  });
+});
+
+describe('phased daily target, weekly off-days, hiatus ranges & hold exclusion', () => {
+  const phasedSettings = {
+    dailyTarget: 120000,
+    dailyTargetPhases: [
+      { id: 'phase-1', label: 'Fase 1 (Ngebut)', startDate: '2026-12-20', endDate: '2026-12-25', dailyTarget: 200000 },
+      { id: 'phase-2', label: 'Fase 2 (Transisi)', startDate: '2026-12-26', endDate: '2026-12-31', dailyTarget: 150000 },
+      { id: 'phase-3', label: 'Fase 3 (Standar)', startDate: '2027-01-01', endDate: '2027-02-06', dailyTarget: 120000 },
+    ],
+    weeklyOffDays: [5], // Kamis
+    hiatusRanges: [
+      { id: 'hiatus-growclie', label: 'Hiatus Narik (Fokus GrowClie)', startDate: '2027-02-07', endDate: '2027-03-14' },
+    ],
+  };
+
+  it('resolves active phase target, Thursday off-days, hiatus block, and stable fallback accurately', () => {
+    expect(getIsoWeekdayNumber('2026-12-24')).toBe(5); // Thursday
+    expect(getIsoWeekdayNumber('2026-12-20')).toBe(1); // Sunday
+
+    // Fase 1 active day
+    expect(resolveDailyTargetForDate('2026-12-20', phasedSettings)).toMatchObject({
+      targetAmount: 200000,
+      isOffDay: false,
+      phaseLabel: 'Fase 1 (Ngebut)',
+    });
+
+    // Fase 1 Thursday off-day (24 Dec)
+    expect(resolveDailyTargetForDate('2026-12-24', phasedSettings)).toMatchObject({
+      targetAmount: 0,
+      isOffDay: true,
+      isWeeklyOffDay: true,
+      isHiatus: false,
+    });
+
+    // Fase 2 active day & Thursday off-day (31 Dec)
+    expect(resolveDailyTargetForDate('2026-12-26', phasedSettings)).toMatchObject({
+      targetAmount: 150000,
+      isOffDay: false,
+      phaseLabel: 'Fase 2 (Transisi)',
+    });
+    expect(resolveDailyTargetForDate('2026-12-31', phasedSettings)).toMatchObject({
+      targetAmount: 0,
+      isOffDay: true,
+      isWeeklyOffDay: true,
+    });
+
+    // Fase 3 active day
+    expect(resolveDailyTargetForDate('2027-01-01', phasedSettings)).toMatchObject({
+      targetAmount: 120000,
+      isOffDay: false,
+      phaseLabel: 'Fase 3 (Standar)',
+    });
+
+    // GrowClie Hiatus (7 Feb - 14 Mar 2027)
+    expect(resolveDailyTargetForDate('2027-02-07', phasedSettings)).toMatchObject({
+      targetAmount: 0,
+      isOffDay: true,
+      isHiatus: true,
+      hiatusLabel: 'Hiatus Narik (Fokus GrowClie)',
+    });
+    expect(resolveDailyTargetForDate('2027-03-14', phasedSettings)).toMatchObject({
+      targetAmount: 0,
+      isOffDay: true,
+      isHiatus: true,
+    });
+
+    // After hiatus falls back to default stable dailyTarget (120k)
+    expect(resolveDailyTargetForDate('2027-03-15', phasedSettings)).toMatchObject({
+      targetAmount: 120000,
+      isOffDay: false,
+      phaseLabel: null,
+    });
+  });
+
+  it('computes exact 42-day phased projection totaling Rp5.834.500 from Rp244.500 starting funds', () => {
+    const proj = calculatePhasedProjection({
+      settings: phasedSettings,
+      currentFunds: 244500,
+      today: '2026-12-19',
+      todayLoggedNet: 0,
+    });
+
+    expect(proj.hasPhases).toBe(true);
+    expect(proj.totalWorkDays).toBe(42);
+    expect(proj.totalOffDays).toBe(7); // 24 Dec, 31 Dec, 7/14/21/28 Jan, 4 Feb
+    expect(proj.totalProjectedIncome).toBe(5590000);
+    expect(proj.remainingWorkDays).toBe(42);
+    expect(proj.remainingProjectedIncome).toBe(5590000);
+    expect(proj.projectedTotalFunds).toBe(5834500);
+
+    expect(proj.phases.map((p) => [p.phase.id, p.workDays, p.projectedIncome])).toEqual([
+      ['phase-1', 5, 1000000],
+      ['phase-2', 5, 750000],
+      ['phase-3', 32, 3840000],
+    ]);
+
+    // Mid-plan: after earning 250k on 20 Dec (50k above 200k target), currentFunds grows to 494.5k
+    // Remaining 41 days = 5.39M -> projectedTotalFunds rises to 5.8845M without double-counting today!
+    const afterDay1Bonus = calculatePhasedProjection({
+      settings: phasedSettings,
+      currentFunds: 494500,
+      today: '2026-12-20',
+      todayLoggedNet: 250000,
+    });
+    expect(afterDay1Bonus.remainingWorkDays).toBe(41);
+    expect(afterDay1Bonus.remainingProjectedIncome).toBe(5390000);
+    expect(afterDay1Bonus.projectedTotalFunds).toBe(5884500);
+  });
+
+  it('excludes onHold targets from calculateFinanceSummary totals and progress percent', () => {
+    const summary = calculateFinanceSummary({
+      settings: { dailyTarget: 120000 },
+      wallets: [
+        { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 500000, note: '', updatedAt: '' },
+      ],
+      targets: [
+        makeTarget({ id: 't1', order: 1, amount: 1000000, executed: false }),
+        makeTarget({ id: 't-hold', order: 2, amount: 2000000, executed: false, onHold: true }),
+      ],
+      transactions: [],
+    });
+
+    // Only t1 (1M) counts in active targets; 500k Jago = 50% progress (not 500k/3M = 17%)
+    expect(summary.totalTargetsAmount).toBe(1000000);
+    expect(summary.overallProgressPercent).toBe(50);
   });
 });

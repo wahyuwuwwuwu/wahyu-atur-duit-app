@@ -167,7 +167,7 @@ const SCHEMA_V2_PAYLOAD: AppData = {
 };
 
 describe('createDefaultAppData & localStorage persistence', () => {
-  it('creates valid v2 default data with 6 default wallets, 9 categories, and 16 seed targets', () => {
+  it('creates valid v2 default data with 6 default wallets, 9 categories, phased plan, and 13 seed targets', () => {
     const data = createDefaultAppData(new Date(2026, 11, 14, 19, 30, 0));
     expect(data.schemaVersion).toBe(2);
     expect(data.wallets).toHaveLength(6);
@@ -180,16 +180,21 @@ describe('createDefaultAppData & localStorage persistence', () => {
       'dana',
     ]);
     expect(data.categories).toHaveLength(9);
-    expect(data.targets).toHaveLength(16);
+    expect(data.targets).toHaveLength(13);
+    expect(data.targets.filter((t) => !t.onHold)).toHaveLength(11);
+    expect(data.targets.filter((t) => t.onHold)).toHaveLength(2);
     expect(data.transactions).toEqual([]);
-    expect(data.settings).toEqual({
+    expect(data.settings).toMatchObject({
       dailyTarget: 120000,
-      targetActiveDays: 72,
+      targetActiveDays: 42,
       theme: 'light',
       targetLayout: '1-col',
       merintisStartDate: '2026-12-14',
-      merintisTotalDays: 72,
+      merintisTotalDays: 42,
+      weeklyOffDays: [5],
     });
+    expect(data.settings.dailyTargetPhases).toHaveLength(3);
+    expect(data.settings.hiatusRanges).toHaveLength(1);
     expect(validateAppData(data).ok).toBe(true);
   });
 
@@ -197,7 +202,7 @@ describe('createDefaultAppData & localStorage persistence', () => {
     const storage = createMemoryStorage();
     const initial = loadAppData(storage);
     expect(initial.schemaVersion).toBe(2);
-    expect(initial.targets).toHaveLength(16);
+    expect(initial.targets).toHaveLength(13);
 
     saveAppData(SCHEMA_V2_PAYLOAD, storage);
     const loaded = loadAppData(storage);
@@ -211,7 +216,7 @@ describe('createDefaultAppData & localStorage persistence', () => {
     const loaded = loadAppDataWithStatus(storage);
     expect(loaded.recoveredFromCorruption).toBe(true);
     expect(loaded.migratedFromV1).toBe(false);
-    expect(loaded.data.targets).toHaveLength(16);
+    expect(loaded.data.targets).toHaveLength(13);
     expect(storage.getItem(STORAGE_KEY)).toBe('{corrupted json');
     expect(storage.getItem(CORRUPTED_BACKUP_KEY)).toBe('{corrupted json');
   });
@@ -732,5 +737,61 @@ describe('CSV exports', () => {
       { id: 'e1', date: '2026-12-14', category: 'Lainnya', amount: 10000, note: '+tambahan' },
     ]);
     expect(expCsv).toContain(",10000,'+tambahan");
+  });
+});
+
+describe('schema v2 backward compatibility & validation for phased targets, off-days, hiatus, and onHold', () => {
+  it('accepts legacy v2 JSON without phased targets, weeklyOffDays, hiatusRanges, or target.onHold', () => {
+    const res = validateAppData(SCHEMA_V2_PAYLOAD);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.settings.dailyTargetPhases).toBeUndefined();
+      expect(res.data.settings.weeklyOffDays).toBeUndefined();
+      expect(res.data.settings.hiatusRanges).toBeUndefined();
+      expect(res.data.targets[0].onHold).toBeUndefined();
+    }
+  });
+
+  it('validates and preserves valid phased targets, weeklyOffDays, hiatusRanges, and onHold targets', () => {
+    const payload = structuredClone(SCHEMA_V2_PAYLOAD);
+    payload.settings.dailyTargetPhases = [
+      { id: 'p1', label: 'Fase 1', startDate: '2026-12-20', endDate: '2026-12-25', dailyTarget: 200000 },
+    ];
+    payload.settings.weeklyOffDays = [5, 5, 1];
+    payload.settings.hiatusRanges = [
+      { id: 'h1', label: 'GrowClie', startDate: '2027-02-07', endDate: '2027-03-14' },
+    ];
+    payload.targets[0].onHold = true;
+
+    const res = validateAppData(payload);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.settings.weeklyOffDays).toEqual([1, 5]);
+      expect(res.data.settings.dailyTargetPhases).toHaveLength(1);
+      expect(res.data.settings.hiatusRanges).toHaveLength(1);
+      expect(res.data.targets[0].onHold).toBe(true);
+    }
+  });
+
+  it('rejects malformed dailyTargetPhases, weeklyOffDays, hiatusRanges, and target.onHold', () => {
+    const badPhase = structuredClone(SCHEMA_V2_PAYLOAD);
+    badPhase.settings.dailyTargetPhases = [
+      { id: 'p1', label: 'Terbalik', startDate: '2026-12-25', endDate: '2026-12-20', dailyTarget: 200000 },
+    ];
+    expect(validateAppData(badPhase).ok).toBe(false);
+
+    const badOffDay = structuredClone(SCHEMA_V2_PAYLOAD);
+    badOffDay.settings.weeklyOffDays = [8];
+    expect(validateAppData(badOffDay).ok).toBe(false);
+
+    const badHiatus = structuredClone(SCHEMA_V2_PAYLOAD);
+    badHiatus.settings.hiatusRanges = [
+      { id: 'h1', label: 'Salah', startDate: '2027-03-14', endDate: '2027-02-07' },
+    ];
+    expect(validateAppData(badHiatus).ok).toBe(false);
+
+    const badHold = structuredClone(SCHEMA_V2_PAYLOAD) as unknown as Record<string, unknown>;
+    (badHold.targets as Record<string, unknown>[])[0].onHold = 'yes';
+    expect(validateAppData(badHold).ok).toBe(false);
   });
 });

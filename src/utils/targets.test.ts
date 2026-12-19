@@ -6,6 +6,7 @@ import {
   moveTargetOrder,
   normalizeTargetOrders,
   toggleTargetExecuted,
+  toggleTargetOnHold,
   undoTargetWithVaultSync,
   upsertTarget,
 } from './targets';
@@ -207,5 +208,18 @@ describe('target management helpers', () => {
     expect(markOnly.transactions).toHaveLength(0);
     expect(markOnly.targets.find((t) => t.id === 't-2')?.executed).toBe(true);
     expect(markOnly.targets.find((t) => t.id === 't-2')?.paidFromVault).toBe(false);
+  });
+
+  it('toggles onHold status cleanly for active targets without affecting executed targets', () => {
+    const held = toggleTargetOnHold(SAMPLE_TARGETS, 't-1');
+    expect(held.find((t) => t.id === 't-1')?.onHold).toBe(true);
+
+    // Executed target cannot be put on hold
+    const triedOnExecuted = toggleTargetOnHold(held, 't-3');
+    expect(triedOnExecuted.find((t) => t.id === 't-3')?.onHold).toBeUndefined();
+
+    // Reactivate removes onHold property cleanly
+    const reactivated = toggleTargetOnHold(held, 't-1');
+    expect('onHold' in (reactivated.find((t) => t.id === 't-1') ?? {})).toBe(false);
   });
 });

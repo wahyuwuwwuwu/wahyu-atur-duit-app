@@ -33,6 +33,7 @@ import {
   deleteTransactionWithWalletSync,
   getVaultBalances,
   PRIMARY_VAULT_WALLET_ID,
+  resolveDailyTargetForDate,
   updateTransactionWithWalletSync,
   type GrossRecapCommitInput,
 } from './utils/finance';
@@ -56,6 +57,7 @@ import {
   completeTargetWithVaultSync,
   deleteTarget,
   moveTargetOrder,
+  toggleTargetOnHold,
   undoTargetWithVaultSync,
   upsertTarget,
   type TargetInput,
@@ -125,6 +127,10 @@ export default function App() {
 
   const financeSummary = useMemo(() => calculateFinanceSummary(data), [data]);
   const vault = useMemo(() => getVaultBalances(data.wallets), [data.wallets]);
+  const effectiveDailyTarget = useMemo(() => {
+    const resolved = resolveDailyTargetForDate(today, data.settings);
+    return resolved.targetAmount > 0 ? resolved.targetAmount : data.settings.dailyTarget;
+  }, [today, data.settings]);
 
   useEffect(() => {
     const isDark = data.settings.theme === 'dark';
@@ -402,6 +408,13 @@ export default function App() {
     }));
   }
 
+  function handleToggleTargetOnHold(targetId: string) {
+    updateData((prev) => ({
+      ...prev,
+      targets: toggleTargetOnHold(prev.targets, targetId),
+    }));
+  }
+
   function handleAddWallet(input: AddWalletInput): ValidationResult<unknown> {
     const updatedAt = formatLocalIsoTimestamp();
     const res = addWallet(dataRef.current.wallets, input, updatedAt);
@@ -661,7 +674,7 @@ export default function App() {
             {activeTab === 'target' && (
               <TargetTab
                 today={today}
-                dailyTarget={data.settings.dailyTarget}
+                dailyTarget={effectiveDailyTarget}
                 vaultBalance={vault.vaultBalance}
                 targets={data.targets}
                 summary={financeSummary}
@@ -670,6 +683,7 @@ export default function App() {
                 onUpsertTarget={handleUpsertTarget}
                 onCompleteTarget={handleCompleteTarget}
                 onUndoTarget={handleUndoTarget}
+                onToggleOnHold={handleToggleTargetOnHold}
                 onMoveOrder={handleMoveTargetOrder}
                 onDeleteTarget={handleDeleteTarget}
               />

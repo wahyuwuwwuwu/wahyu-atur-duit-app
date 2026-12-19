@@ -7,9 +7,11 @@ import type {
 import { buildDailyTrendSeries, getNearestActiveTargets } from '../utils/dashboard';
 import {
   calculateMerintisProgress,
+  calculatePhasedProjection,
   calculateTargetWaterfall,
   formatRupiah,
   getVaultBalances,
+  resolveDailyTargetForDate,
 } from '../utils/finance';
 import { formatIndonesianDate } from '../utils/journal';
 import type { TabId } from '../utils/navigation';
@@ -104,6 +106,32 @@ export function DashboardTab({
   const completedTargetsCount = useMemo(
     () => data.targets.filter((t) => t.executed).length,
     [data.targets],
+  );
+
+  const nonHeldTargetsCount = useMemo(
+    () => data.targets.filter((t) => !t.onHold || t.executed).length,
+    [data.targets],
+  );
+
+  const heldTargetsCount = useMemo(
+    () => data.targets.filter((t) => t.onHold && !t.executed).length,
+    [data.targets],
+  );
+
+  const todayTarget = useMemo(
+    () => resolveDailyTargetForDate(today, data.settings),
+    [today, data.settings],
+  );
+
+  const phasedProjection = useMemo(
+    () =>
+      calculatePhasedProjection({
+        settings: data.settings,
+        currentFunds: summary.totalExecutedTargets + vault.totalNetWorth,
+        today,
+        todayLoggedNet: todayStats.net,
+      }),
+    [data.settings, summary.totalExecutedTargets, vault.totalNetWorth, today, todayStats.net],
   );
 
   const trendSeries = useMemo(
@@ -341,38 +369,178 @@ export function DashboardTab({
           </div>
         </div>
 
-        {/* Mini Tracker Target Harian */}
-        {data.settings.dailyTarget > 0 && (() => {
-          const dailyPct = Math.min(
-            100,
-            Math.max(0, Math.round((todayStats.net / data.settings.dailyTarget) * 100)),
-          );
-          const remainingDaily = Math.max(0, data.settings.dailyTarget - todayStats.net);
-          return (
-            <div className="mt-3 border-t border-stone-200/70 pt-3 dark:border-stone-800">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-stone-500 dark:text-stone-400">
-                  Target Harian{' '}
-                  <strong className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-200">
-                    {formatRupiah(data.settings.dailyTarget)}
-                  </strong>
+        {/* Mini Tracker Target Harian (Dinamis sesuai Fase & Hari Libur) */}
+        {todayTarget.isOffDay ? (
+          <div className="mt-3 border-t border-stone-200/70 pt-3 dark:border-stone-800">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-stone-600 dark:text-stone-300">
+                <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
+                  {todayTarget.isHiatus ? 'Hiatus' : 'Libur Rutin'}
                 </span>
-                <span className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">
-                  {remainingDaily === 0
-                    ? 'Tercapai ✓'
-                    : `Kurang ${formatRupiah(remainingDaily)}`}
+                <span className="truncate">
+                  {todayTarget.isHiatus
+                    ? todayTarget.hiatusLabel || 'Blok Libur Panjang'
+                    : 'Tidak dihitung gagal target'}
                 </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#FB923C] to-[#C2410C] transition-[width] duration-500 ease-out"
-                  style={{ width: `${dailyPct}%` }}
-                />
-              </div>
+              </span>
+              <span
+                className={`tabular-nums shrink-0 font-semibold ${
+                  todayStats.net > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-stone-500 dark:text-stone-400'
+                }`}
+              >
+                {todayStats.net > 0
+                  ? `Bonus +${formatRupiah(todayStats.net)} ✓`
+                  : 'Bebas Target'}
+              </span>
             </div>
-          );
-        })()}
+          </div>
+        ) : (
+          todayTarget.targetAmount > 0 &&
+          (() => {
+            const dailyPct = Math.min(
+              100,
+              Math.max(0, Math.round((todayStats.net / todayTarget.targetAmount) * 100)),
+            );
+            const remainingDaily = Math.max(0, todayTarget.targetAmount - todayStats.net);
+            return (
+              <div className="mt-3 border-t border-stone-200/70 pt-3 dark:border-stone-800">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="flex min-w-0 items-center gap-1.5 text-stone-500 dark:text-stone-400">
+                    {todayTarget.phaseLabel && (
+                      <span className="shrink-0 rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
+                        {todayTarget.phaseLabel}
+                      </span>
+                    )}
+                    <span className="truncate">
+                      Target{' '}
+                      <strong className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-200">
+                        {formatRupiah(todayTarget.targetAmount)}
+                      </strong>
+                    </span>
+                  </span>
+                  <span className="tabular-nums shrink-0 font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                    {remainingDaily === 0
+                      ? 'Tercapai ✓'
+                      : `Kurang ${formatRupiah(remainingDaily)}`}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#FB923C] to-[#C2410C] transition-[width] duration-500 ease-out"
+                    style={{ width: `${dailyPct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })()
+        )}
       </section>
+
+      {/* Proyeksi Target Bertahap */}
+      {phasedProjection.hasPhases && (
+        <section
+          aria-label="Proyeksi Target Bertahap"
+          className="rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
+                Proyeksi Target Bertahap
+              </h2>
+              <p className="tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+                {phasedProjection.totalWorkDays} hari kerja aktif · {phasedProjection.totalOffDays} hari libur
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="shrink-0 text-xs font-semibold text-[#C2410C] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
+            >
+              Atur Fase →
+            </button>
+          </div>
+
+          <div className="mt-3 space-y-1.5">
+            {phasedProjection.phases.map(({ phase, workDays, projectedIncome }) => {
+              const isCurrent = phase.startDate <= today && today <= phase.endDate;
+              return (
+                <div
+                  key={phase.id}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                    isCurrent
+                      ? 'border-[#F97316]/60 bg-[#FFF7ED]/80 dark:border-[#FB923C]/50 dark:bg-orange-950/30'
+                      : 'border-stone-200/70 bg-stone-50/70 dark:border-stone-800 dark:bg-[#161311]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-semibold text-[#1C1917] dark:text-stone-100">
+                        {phase.label}
+                      </span>
+                      {isCurrent && (
+                        <span className="shrink-0 rounded bg-[#C2410C] px-1.5 py-0.5 text-[9px] font-bold text-white uppercase">
+                          Aktif
+                        </span>
+                      )}
+                    </div>
+                    <p className="tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+                      {workDays} hr × {formatRupiah(phase.dailyTarget)}
+                    </p>
+                  </div>
+                  <span className="tabular-nums shrink-0 font-bold text-[#C2410C] dark:text-[#FB923C]">
+                    +{formatRupiah(projectedIncome)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {(() => {
+            const projDiff = phasedProjection.projectedTotalFunds - summary.totalTargetsAmount;
+            return (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-stone-50/90 px-3 py-2.5 text-xs dark:bg-[#161311]">
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                    Proyeksi Dana ({phasedProjection.remainingWorkDays} hr sisa + saldo)
+                  </span>
+                  <span className="tabular-nums text-sm font-bold text-[#1C1917] dark:text-stone-100">
+                    {formatRupiah(phasedProjection.projectedTotalFunds)}
+                  </span>
+                </div>
+                <div className="shrink-0 text-right">
+                  <span className="tabular-nums block text-[11px] text-stone-500 dark:text-stone-400">
+                    Target {formatRupiah(summary.totalTargetsAmount)}
+                  </span>
+                  <span
+                    className={`tabular-nums text-xs font-semibold ${
+                      projDiff >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-[#C2410C] dark:text-[#FB923C]'
+                    }`}
+                  >
+                    {projDiff >= 0
+                      ? `Surplus +${formatRupiah(projDiff)}`
+                      : `Selisih ${formatRupiah(projDiff)}`}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {data.settings.hiatusRanges && data.settings.hiatusRanges.length > 0 && (
+            <p className="mt-2.5 text-[11px] text-stone-500 dark:text-stone-400">
+              Hiatus terjadwal:{' '}
+              <strong className="font-medium text-[#1C1917] dark:text-stone-200">
+                {data.settings.hiatusRanges[0].label}
+              </strong>{' '}
+              ({data.settings.hiatusRanges[0].startDate} s.d.{' '}
+              {data.settings.hiatusRanges[0].endDate})
+            </p>
+          )}
+        </section>
+      )}
 
       {/* Grid 2x2 KPI (uniform heights) */}
       <section aria-label="Ringkasan Keuangan" className="grid grid-cols-2 items-stretch gap-3">
@@ -406,7 +574,8 @@ export function DashboardTab({
             {formatRupiah(summary.totalExecutedTargets)}
           </p>
           <p className="tabular-nums mt-1 text-xs text-stone-500 dark:text-stone-400">
-            {completedTargetsCount}/{data.targets.length} target
+            {completedTargetsCount}/{nonHeldTargetsCount} target
+            {heldTargetsCount > 0 ? ` · ${heldTargetsCount} hold` : ''}
           </p>
         </button>
 
