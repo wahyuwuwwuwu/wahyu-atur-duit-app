@@ -9,6 +9,8 @@ import {
   calculateMerintisProgress,
   calculatePhasedProjection,
   calculateTargetWaterfall,
+  daysBetweenIsoDates,
+  estimateTargetCompletionByPhases,
   formatRupiah,
   getVaultBalances,
   resolveDailyTargetForDate,
@@ -80,8 +82,12 @@ export function DashboardTab({
     for (const tx of data.transactions) {
       if (tx.date !== today) continue;
       if (tx.type === 'transfer') continue;
+      if (tx.type === 'expense' && tx.targetId) continue;
       txCount += 1;
-      if (tx.type === 'income') income += tx.amount;
+      if (tx.type === 'income') {
+        income += tx.amount;
+        if (tx.categoryId === 'cat-shopee') isWorkToday = true;
+      }
       if (tx.type === 'expense') expense += tx.amount;
       if (tx.dayStatus === 'Narik' || tx.dayStatus === 'Bonus Narik Minggu') {
         isWorkToday = true;
@@ -102,6 +108,29 @@ export function DashboardTab({
     () => getNearestActiveTargets(waterfall, 3),
     [waterfall],
   );
+
+  const focusTargetItem = useMemo(
+    () => waterfall.find((w) => !w.target.executed && !w.target.onHold) ?? null,
+    [waterfall],
+  );
+
+  const focusPhaseEstimate = useMemo(() => {
+    if (!focusTargetItem || focusTargetItem.remaining <= 0) return null;
+    return estimateTargetCompletionByPhases({
+      remainingAmount: focusTargetItem.remaining,
+      today,
+      settings: data.settings,
+      todayLoggedNet: todayStats.net,
+    });
+  }, [focusTargetItem, today, data.settings, todayStats.net]);
+
+  const backupDaysAgo = useMemo(() => {
+    if (data.transactions.length === 0) return null;
+    const lastRef = data.settings.lastExportedAt;
+    if (!lastRef) return 8;
+    const diff = daysBetweenIsoDates(lastRef, today);
+    return diff !== null && diff >= 7 ? diff : null;
+  }, [data.transactions.length, data.settings.lastExportedAt, today]);
 
   const completedTargetsCount = useMemo(
     () => data.targets.filter((t) => t.executed).length,
@@ -168,6 +197,27 @@ export function DashboardTab({
 
   return (
     <div className="space-y-5">
+      {/* Pengingat Halus Backup Offline (> 7 Hari) */}
+      {backupDaysAgo !== null && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-[#F97316]/35 bg-[#FFF7ED] px-3.5 py-2.5 text-xs dark:border-orange-900/60 dark:bg-orange-950/30"
+        >
+          <p className="min-w-0 font-medium text-[#9A3412] dark:text-[#FDBA74]">
+            {data.settings.lastExportedAt
+              ? `Sudah ${backupDaysAgo} hari belum Export Backup JSON.`
+              : 'Belum pernah Export Backup JSON sejak mulai mencatat.'}
+          </p>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="shrink-0 rounded-lg bg-[#C2410C] px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
+          >
+            Backup →
+          </button>
+        </div>
+      )}
+
       {/* Tracker Fase Merintis */}
       <section
         aria-label="Tracker Fase Merintis"
@@ -436,6 +486,43 @@ export function DashboardTab({
             );
           })()
         )}
+
+        {/* Penghubung Target Harian <-> Target Utama yang Sedang Dikejar */}
+        {focusTargetItem && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#F97316]/25 bg-[#FFF7ED]/75 px-3 py-2 text-[11px] dark:border-orange-900/50 dark:bg-orange-950/25">
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-[#1C1917] dark:text-stone-100">
+                Fokus #{focusTargetItem.target.order}: {focusTargetItem.target.name}
+              </p>
+              <p className="tabular-nums mt-0.5 text-stone-600 dark:text-stone-300">
+                {focusTargetItem.remaining === 0
+                  ? 'Dana di Jago sudah cukup — siap diselesaikan!'
+                  : focusPhaseEstimate && focusPhaseEstimate.estimatedDate
+                    ? `Est. lunas ${formatIndonesianDate(focusPhaseEstimate.estimatedDate)} (${focusPhaseEstimate.workDaysNeeded} hr narik)`
+                    : `Kurang ${formatRupiah(focusTargetItem.remaining)}`}
+                {focusTargetItem.remaining > 0 &&
+                  !todayTarget.isOffDay &&
+                  todayTarget.targetAmount > 0 &&
+                  focusTargetItem.target.amount > 0 &&
+                  ` · +target hari ini → ${Math.min(
+                    100,
+                    Math.round(
+                      ((focusTargetItem.allocated + todayTarget.targetAmount) /
+                        focusTargetItem.target.amount) *
+                        100,
+                    ),
+                  )}%`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('target')}
+              className="shrink-0 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-[#C2410C] shadow-2xs transition hover:bg-orange-50 active:scale-[0.98] dark:bg-[#1F1B18] dark:text-[#FB923C]"
+            >
+              Target →
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Proyeksi Target Bertahap */}
@@ -499,32 +586,50 @@ export function DashboardTab({
 
           {(() => {
             const projDiff = phasedProjection.projectedTotalFunds - summary.totalTargetsAmount;
+            const bonusOffDayGain = data.settings.dailyTarget > 0 ? data.settings.dailyTarget : 120000;
+            const extraOffDaysNeeded =
+              projDiff < 0 ? Math.ceil(Math.abs(projDiff) / bonusOffDayGain) : 0;
             return (
-              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-stone-50/90 px-3 py-2.5 text-xs dark:bg-[#161311]">
-                <div className="min-w-0">
-                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">
-                    Proyeksi Dana ({phasedProjection.remainingWorkDays} hr sisa + saldo)
-                  </span>
-                  <span className="tabular-nums text-sm font-bold text-[#1C1917] dark:text-stone-100">
-                    {formatRupiah(phasedProjection.projectedTotalFunds)}
-                  </span>
+              <div className="mt-3 space-y-2 rounded-xl bg-stone-50/90 px-3 py-2.5 text-xs dark:bg-[#161311]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                      Proyeksi Dana ({phasedProjection.remainingWorkDays} hr sisa + saldo)
+                    </span>
+                    <span className="tabular-nums text-sm font-bold text-[#1C1917] dark:text-stone-100">
+                      {formatRupiah(phasedProjection.projectedTotalFunds)}
+                    </span>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <span className="tabular-nums block text-[11px] text-stone-500 dark:text-stone-400">
+                      Target {formatRupiah(summary.totalTargetsAmount)}
+                    </span>
+                    <span
+                      className={`tabular-nums text-xs font-semibold ${
+                        projDiff >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-[#C2410C] dark:text-[#FB923C]'
+                      }`}
+                    >
+                      {projDiff >= 0
+                        ? `Surplus +${formatRupiah(projDiff)}`
+                        : `Selisih ${formatRupiah(projDiff)}`}
+                    </span>
+                  </div>
                 </div>
-                <div className="shrink-0 text-right">
-                  <span className="tabular-nums block text-[11px] text-stone-500 dark:text-stone-400">
-                    Target {formatRupiah(summary.totalTargetsAmount)}
-                  </span>
-                  <span
-                    className={`tabular-nums text-xs font-semibold ${
-                      projDiff >= 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-[#C2410C] dark:text-[#FB923C]'
-                    }`}
-                  >
-                    {projDiff >= 0
-                      ? `Surplus +${formatRupiah(projDiff)}`
-                      : `Selisih ${formatRupiah(projDiff)}`}
-                  </span>
-                </div>
+                {projDiff < 0 && extraOffDaysNeeded > 0 && (
+                  <p className="tabular-nums border-t border-stone-200/70 pt-1.5 text-[11px] text-stone-600 dark:border-stone-800 dark:text-stone-300">
+                    Tip Pace: ambil{' '}
+                    <strong className="font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                      {extraOffDaysNeeded}x narik di hari libur
+                    </strong>{' '}
+                    ({formatRupiah(bonusOffDayGain)}/hr) → langsung surplus{' '}
+                    <strong className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      +{formatRupiah(projDiff + extraOffDaysNeeded * bonusOffDayGain)}
+                    </strong>
+                    .
+                  </p>
+                )}
               </div>
             );
           })()}

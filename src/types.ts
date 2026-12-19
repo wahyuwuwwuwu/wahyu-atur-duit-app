@@ -141,6 +141,7 @@ export interface AppSettings {
   dailyTargetPhases?: DailyTargetPhase[];
   weeklyOffDays?: number[];
   hiatusRanges?: HiatusRange[];
+  lastExportedAt?: string;
   notifications?: NotificationSettings;
 }
 
@@ -352,6 +353,12 @@ export interface MerintisProgress {
   progressPercent: number;
   calendarProgressPercent: number;
   isCompleted: boolean;
+}
+
+export interface TargetPhaseEstimate {
+  workDaysNeeded: number;
+  estimatedDate: string | null;
+  phaseLabel: string | null;
 }
 
 export type ValidationResult<T> =

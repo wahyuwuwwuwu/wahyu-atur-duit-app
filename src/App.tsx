@@ -33,7 +33,6 @@ import {
   deleteTransactionWithWalletSync,
   getVaultBalances,
   PRIMARY_VAULT_WALLET_ID,
-  resolveDailyTargetForDate,
   updateTransactionWithWalletSync,
   type GrossRecapCommitInput,
 } from './utils/finance';
@@ -127,10 +126,17 @@ export default function App() {
 
   const financeSummary = useMemo(() => calculateFinanceSummary(data), [data]);
   const vault = useMemo(() => getVaultBalances(data.wallets), [data.wallets]);
-  const effectiveDailyTarget = useMemo(() => {
-    const resolved = resolveDailyTargetForDate(today, data.settings);
-    return resolved.targetAmount > 0 ? resolved.targetAmount : data.settings.dailyTarget;
-  }, [today, data.settings]);
+  const todayLoggedNet = useMemo(() => {
+    let inc = 0;
+    let exp = 0;
+    for (const tx of data.transactions) {
+      if (tx.date !== today || tx.type === 'transfer') continue;
+      if (tx.type === 'expense' && tx.targetId) continue;
+      if (tx.type === 'income') inc += tx.amount;
+      if (tx.type === 'expense') exp += tx.amount;
+    }
+    return inc - exp;
+  }, [data.transactions, today]);
 
   useEffect(() => {
     const isDark = data.settings.theme === 'dark';
@@ -256,6 +262,16 @@ export default function App() {
       return { status: 'error', scheduledCount: 0, error: committed.error };
     }
     return syncLocalNotifications(nextSettings.notifications);
+  }
+
+  function handleMarkExported(exportedAt: string) {
+    updateData((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        lastExportedAt: exportedAt,
+      },
+    }));
   }
 
   async function handleConfirmImport(
@@ -659,6 +675,7 @@ export default function App() {
               <TransactionsTab
                 key={`${dataRevision}-${txFilterNonce}`}
                 today={today}
+                settings={data.settings}
                 transactions={data.transactions}
                 categories={data.categories}
                 wallets={data.wallets}
@@ -674,12 +691,15 @@ export default function App() {
             {activeTab === 'target' && (
               <TargetTab
                 today={today}
-                dailyTarget={effectiveDailyTarget}
+                settings={data.settings}
                 vaultBalance={vault.vaultBalance}
+                outsideBalance={vault.outsideBalance}
+                todayLoggedNet={todayLoggedNet}
                 targets={data.targets}
                 summary={financeSummary}
                 targetLayout={data.settings.targetLayout}
                 onChangeTargetLayout={handleChangeTargetLayout}
+                onNavigateDompet={() => navigateTab('dompet')}
                 onUpsertTarget={handleUpsertTarget}
                 onCompleteTarget={handleCompleteTarget}
                 onUndoTarget={handleUndoTarget}
@@ -750,6 +770,7 @@ export default function App() {
           <SettingsModal
             data={data}
             onSaveSettings={handleSaveSettings}
+            onMarkExported={handleMarkExported}
             onConfirmImport={handleConfirmImport}
             onClose={() => setSettingsOpen(false)}
           />

@@ -57,11 +57,33 @@ describe('buildDailyTrendSeries', () => {
     });
   });
 
-  it('supports 14-day window across year boundary', () => {
-    const series = buildDailyTrendSeries([], [], 14, '2027-01-05');
+  it('supports 14-day window across year boundary and excludes targetId payoff expenses', () => {
+    const series = buildDailyTrendSeries([], [], 14, '2027-01-05', [
+      {
+        id: 'tx-inc',
+        type: 'income',
+        amount: 200000,
+        date: '2027-01-05',
+        time: '18:00',
+        categoryId: 'cat-shopee',
+        walletId: 'jago',
+        note: '',
+      },
+      {
+        id: 'tx-pay-target',
+        type: 'expense',
+        amount: 850000,
+        date: '2027-01-05',
+        time: '19:00',
+        categoryId: 'cat-bills',
+        walletId: 'jago',
+        note: 'Selesai target',
+        targetId: 't-1',
+      },
+    ]);
     expect(series).toHaveLength(14);
     expect(series[0].date).toBe('2026-12-23');
-    expect(series[13].date).toBe('2027-01-05');
+    expect(series[13]).toMatchObject({ date: '2027-01-05', income: 200000, expense: 0, net: 200000 });
   });
 });
 

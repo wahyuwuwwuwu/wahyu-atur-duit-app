@@ -38,7 +38,7 @@ export function buildDailyTrendSeries(
     for (const tx of transactions) {
       if (tx.type === 'income') {
         incomeByDate.set(tx.date, (incomeByDate.get(tx.date) ?? 0) + tx.amount);
-      } else if (tx.type === 'expense') {
+      } else if (tx.type === 'expense' && !tx.targetId) {
         expenseByDate.set(tx.date, (expenseByDate.get(tx.date) ?? 0) + tx.amount);
       }
     }

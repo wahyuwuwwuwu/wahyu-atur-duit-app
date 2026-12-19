@@ -46,6 +46,13 @@ describe('target management helpers', () => {
       ['t-3', 3],
     ]);
 
+    // Active target at bottom of active queue does NOT swap into executed/held target
+    expect(moveTargetOrder(SAMPLE_TARGETS, 't-2', 'down').map((t) => t.id)).toEqual([
+      't-1',
+      't-2',
+      't-3',
+    ]);
+
     expect(moveTargetOrder(SAMPLE_TARGETS, 't-1', 'up').map((t) => t.id)).toEqual([
       't-1',
       't-2',

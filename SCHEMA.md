@@ -5,9 +5,10 @@
     "dailyTarget": 120000,
     "targetActiveDays": 42,
     "theme": "light",
-    "targetLayout": "1-col",
+    "targetLayout": "2-col",
     "merintisStartDate": "2026-12-20",
     "merintisTotalDays": 42,
+    "lastExportedAt": "2026-12-19T16:27:00+07:00",
     "dailyTargetPhases": [
       { "id": "phase-1", "label": "Fase 1 (Ngebut)", "startDate": "2026-12-20", "endDate": "2026-12-25", "dailyTarget": 200000 },
       { "id": "phase-2", "label": "Fase 2 (Transisi)", "startDate": "2026-12-26", "endDate": "2026-12-31", "dailyTarget": 150000 },
@@ -33,12 +34,11 @@
     }
   },
   "wallets": [
-    { "id": "cash", "name": "Cash", "group": "Tunai Harian", "balance": 0, "note": "", "updatedAt": "" },
     { "id": "jago", "name": "Bank Jago", "group": "Brankas Target", "balance": 0, "note": "", "updatedAt": "" },
     { "id": "seabank", "name": "SeaBank", "group": "Operasional & Transit", "balance": 0, "note": "", "updatedAt": "" },
     { "id": "shopeepay", "name": "ShopeePay", "group": "Operasional & Transit", "balance": 0, "note": "", "updatedAt": "" },
-    { "id": "gopay", "name": "GoPay", "group": "E-Wallet Lain", "balance": 0, "note": "", "updatedAt": "" },
-    { "id": "dana", "name": "DANA", "group": "E-Wallet Lain", "balance": 0, "note": "", "updatedAt": "" }
+    { "id": "cash", "name": "Cash", "group": "Tunai Harian", "balance": 0, "note": "", "updatedAt": "" },
+    { "id": "other", "name": "Lainnya (DANA / GoPay)", "group": "Cadangan Lain", "balance": 0, "note": "", "updatedAt": "" }
   ],
   "targets": [
     {

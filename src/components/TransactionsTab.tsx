@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   DAY_STATUSES,
+  type AppSettings,
   type Category,
   type CategoryIconKey,
   type DayStatus,
@@ -12,6 +13,7 @@ import {
   formatRupiah,
   isPrimaryVaultWallet,
   PRIMARY_VAULT_WALLET_ID,
+  resolveDailyTargetForDate,
   type GrossRecapCommitInput,
 } from '../utils/finance';
 import {
@@ -42,6 +44,7 @@ import {
 
 interface TransactionsTabProps {
   today: string;
+  settings: AppSettings;
   transactions: readonly Transaction[];
   categories: readonly Category[];
   wallets: readonly Wallet[];
@@ -141,6 +144,7 @@ function findCategoryOrFallback(
 
 export function TransactionsTab({
   today,
+  settings,
   transactions,
   categories,
   wallets,
@@ -251,6 +255,28 @@ export function TransactionsTab({
     () => grossExpenses.reduce((sum, item) => sum + item.amount, 0),
     [grossExpenses],
   );
+
+  const todayTargetInfo = useMemo(
+    () => resolveDailyTargetForDate(today, settings),
+    [today, settings],
+  );
+
+  const recapDateTargetInfo = useMemo(
+    () => resolveDailyTargetForDate(recapDate || today, settings),
+    [recapDate, today, settings],
+  );
+
+  const todayNetFlow = useMemo(() => {
+    let inc = 0;
+    let exp = 0;
+    for (const tx of transactions) {
+      if (tx.date !== today || tx.type === 'transfer') continue;
+      if (tx.type === 'expense' && tx.targetId) continue;
+      if (tx.type === 'income') inc += tx.amount;
+      if (tx.type === 'expense') exp += tx.amount;
+    }
+    return inc - exp;
+  }, [transactions, today]);
 
   const hasGrossBalanceEdits = useMemo(
     () =>
@@ -646,6 +672,74 @@ export function TransactionsTab({
         </span>
       </div>
 
+      {/* Mini-Bar Target Hari Ini (Langsung terlihat saat input tanpa pindah tab) */}
+      <div className="rounded-2xl border border-[#F97316]/30 bg-white px-3.5 py-2.5 shadow-2xs dark:border-stone-800 dark:bg-[#1F1B18]">
+        {todayTargetInfo.isOffDay ? (
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-stone-600 dark:text-stone-300">
+              <span className="shrink-0 rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
+                {todayTargetInfo.isHiatus ? 'Hiatus' : 'Libur Rutin'}
+              </span>
+              <span className="truncate">
+                {todayTargetInfo.hiatusLabel || 'Bebas Target Harian'}
+              </span>
+            </span>
+            <span
+              className={`tabular-nums shrink-0 font-semibold ${
+                todayNetFlow > 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-stone-500 dark:text-stone-400'
+              }`}
+            >
+              {todayNetFlow > 0 ? `Bonus +${formatRupiah(todayNetFlow)} ✓` : 'Hari Libur'}
+            </span>
+          </div>
+        ) : (
+          (() => {
+            const targetAmt = todayTargetInfo.targetAmount;
+            const remaining = Math.max(0, targetAmt - todayNetFlow);
+            const pct =
+              targetAmt > 0
+                ? Math.min(100, Math.max(0, Math.round((todayNetFlow / targetAmt) * 100)))
+                : 0;
+            return (
+              <div>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="flex min-w-0 items-center gap-1.5 text-stone-600 dark:text-stone-300">
+                    {todayTargetInfo.phaseLabel && (
+                      <span className="shrink-0 rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
+                        {todayTargetInfo.phaseLabel}
+                      </span>
+                    )}
+                    <span className="tabular-nums truncate font-semibold text-[#1C1917] dark:text-stone-100">
+                      {formatRupiah(todayNetFlow)}{' '}
+                      <span className="font-normal text-stone-500 dark:text-stone-400">
+                        / {formatRupiah(targetAmt)}
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    className={`tabular-nums shrink-0 font-semibold ${
+                      remaining === 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-[#C2410C] dark:text-[#FB923C]'
+                    }`}
+                  >
+                    {remaining === 0 ? 'Tercapai ✓' : `Kurang ${formatRupiah(remaining)}`}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#FB923C] to-[#C2410C] transition-[width] duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })()
+        )}
+      </div>
+
       {/* Entry Mode Switcher: Input Manual (Default) vs Rekap Harian */}
       <div
         role="tablist"
@@ -730,6 +824,14 @@ export function TransactionsTab({
           </div>
 
           {/* Sub-Mode A: Pendapatan Bersih (Tanpa Pengeluaran — Super Simpel) */}
+          {recapDateTargetInfo.isOffDay && (
+            <p className="mt-3 rounded-xl border border-[#F97316]/30 bg-[#FFF7ED] px-3 py-2 text-[11px] font-medium text-[#9A3412] dark:border-orange-900/50 dark:bg-orange-950/30 dark:text-[#FDBA74]">
+              {recapDateTargetInfo.isHiatus
+                ? `Tanggal ini masuk jadwal ${recapDateTargetInfo.hiatusLabel || 'Hiatus'} — pemasukan tetap dihitung Bonus Libur.`
+                : 'Tanggal ini jadwal Libur Rutin — pemasukan yang dicatat otomatis jadi Bonus Libur & mempercepat target.'}
+            </p>
+          )}
+
           {recapIncomeMode === 'net' && (
             <form onSubmit={handleNetRecapSubmit} className="mt-3.5 space-y-3.5">
               <p className="rounded-xl bg-stone-50/80 px-3 py-2 text-[11px] leading-relaxed text-stone-600 dark:bg-[#161311] dark:text-stone-300">

@@ -44,6 +44,7 @@ const TIME_HHMM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 interface SettingsModalProps {
   data: AppData;
   onSaveSettings: (next: AppSettings) => Promise<NotificationSyncResult>;
+  onMarkExported: (exportedAt: string) => void;
   onConfirmImport: (
     nextData: AppData,
   ) => Promise<
@@ -61,6 +62,7 @@ interface PendingRestore {
 export function SettingsModal({
   data,
   onSaveSettings,
+  onMarkExported,
   onConfirmImport,
   onClose,
 }: SettingsModalProps) {
@@ -384,12 +386,16 @@ export function SettingsModal({
     }
     const verb = res.method === 'native-share' ? 'dibagikan' : 'diunduh';
     setBackupStatus({ kind: 'success', message: `${label} ${verb}: ${filename}` });
+    return true;
   }
 
-  function handleExportJson() {
+  async function handleExportJson() {
     const filename = getBackupFilename();
     const json = exportAppDataToJson(data);
-    void triggerExport('Backup JSON', filename, json, 'application/json;charset=utf-8');
+    const ok = await triggerExport('Backup JSON', filename, json, 'application/json;charset=utf-8');
+    if (ok) {
+      onMarkExported(getTodayIsoDate());
+    }
   }
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {

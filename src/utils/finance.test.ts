@@ -22,7 +22,9 @@ import {
   calculateTargetWaterfall,
   calculateTransactionSummary,
   calculateWalletReconciliation,
+  daysBetweenIsoDates,
   deleteTransactionWithWalletSync,
+  estimateTargetCompletionByPhases,
   formatRupiah,
   getIsoWeekdayNumber,
   getVaultBalances,
@@ -829,5 +831,54 @@ describe('phased daily target, weekly off-days, hiatus ranges & hold exclusion',
     // Only t1 (1M) counts in active targets; 500k Jago = 50% progress (not 500k/3M = 17%)
     expect(summary.totalTargetsAmount).toBe(1000000);
     expect(summary.overallProgressPercent).toBe(50);
+  });
+
+  it('estimates exact target completion dates following phased targets and skipping Thursday off-days', () => {
+    // Iuran Motor Des needs 845k (850k - 5k Jago): Dec 20,21,22,23 (800k) -> skip Thu 24 -> Fri 25 (1M >= 845k)
+    const estMotorDes = estimateTargetCompletionByPhases({
+      remainingAmount: 845000,
+      today: '2026-12-19',
+      settings: phasedSettings,
+    });
+    expect(estMotorDes).toEqual({
+      workDaysNeeded: 5,
+      estimatedDate: '2026-12-25',
+      phaseLabel: 'Fase 1 (Ngebut)',
+    });
+
+    // Cumulative for #1 (850k) + #2 Tagihan Shopee (356k) - 5k Jago = 1,201,000
+    // Dec 20..25 = 5d (1M), Dec 26 (150k -> 1.15M), Dec 27 (150k -> 1.3M >= 1.201M) => 7 workdays, Sun 27 Dec!
+    const estShopee = estimateTargetCompletionByPhases({
+      remainingAmount: 1201000,
+      today: '2026-12-19',
+      settings: phasedSettings,
+    });
+    expect(estShopee).toEqual({
+      workDaysNeeded: 7,
+      estimatedDate: '2026-12-27',
+      phaseLabel: 'Fase 2 (Transisi)',
+    });
+
+    expect(daysBetweenIsoDates('2026-12-12', '2026-12-19')).toBe(7);
+  });
+
+  it('counts manual cat-shopee income days as activeWorkDays even without explicit dayStatus', () => {
+    const fin = calculateFinanceSummary({
+      settings: { dailyTarget: 120000 },
+      targets: [],
+      transactions: [
+        {
+          id: 'tx-manual-shopee',
+          type: 'income',
+          amount: 150000,
+          date: '2026-12-20',
+          time: '19:00',
+          categoryId: 'cat-shopee',
+          walletId: 'jago',
+          note: 'Manual narik',
+        },
+      ],
+    });
+    expect(fin.activeWorkDays).toBe(1);
   });
 });

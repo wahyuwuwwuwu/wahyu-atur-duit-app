@@ -1,11 +1,16 @@
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type {
+  AppSettings,
   FinancialTarget,
   FinanceSummary,
   TargetAllocationStatus,
   TargetLayout,
 } from '../types';
-import { calculateTargetWaterfall, formatRupiah } from '../utils/finance';
+import {
+  calculateTargetWaterfall,
+  estimateTargetCompletionByPhases,
+  formatRupiah,
+} from '../utils/finance';
 import { compressTargetImage, estimateDataUrlBytes } from '../utils/image';
 import {
   formatIndonesianDate,
@@ -28,12 +33,15 @@ import { ModalSheet } from './ModalSheet';
 
 interface TargetTabProps {
   today: string;
-  dailyTarget: number;
+  settings: AppSettings;
   vaultBalance: number;
+  outsideBalance: number;
+  todayLoggedNet: number;
   targets: readonly FinancialTarget[];
   summary: FinanceSummary;
   targetLayout: TargetLayout;
   onChangeTargetLayout: (layout: TargetLayout) => void;
+  onNavigateDompet: () => void;
   onUpsertTarget: (input: TargetInput) => void;
   onCompleteTarget: (options: {
     targetId: string;
@@ -95,12 +103,15 @@ function statusMeta(status: TargetAllocationStatus): {
 
 export function TargetTab({
   today,
-  dailyTarget,
+  settings,
   vaultBalance,
+  outsideBalance,
+  todayLoggedNet,
   targets,
   summary,
   targetLayout,
   onChangeTargetLayout,
+  onNavigateDompet,
   onUpsertTarget,
   onCompleteTarget,
   onUndoTarget,
@@ -299,10 +310,15 @@ export function TargetTab({
     ? Math.max(1, Math.round(estimateDataUrlBytes(imageDataUrl) / 1024))
     : 0;
 
-  const focusEstimatedDays =
-    focusItem && focusItem.remaining > 0 && dailyTarget > 0
-      ? Math.ceil(focusItem.remaining / dailyTarget)
-      : 0;
+  const focusEstimate = useMemo(() => {
+    if (!focusItem || focusItem.remaining <= 0) return null;
+    return estimateTargetCompletionByPhases({
+      remainingAmount: focusItem.remaining,
+      today,
+      settings,
+      todayLoggedNet,
+    });
+  }, [focusItem, today, settings, todayLoggedNet]);
 
   const inspectedDotItem = useMemo(
     () =>
@@ -313,10 +329,30 @@ export function TargetTab({
     [nonHeldWaterfall, selectedDotId, focusItem, completedItems],
   );
 
-  const inspectedEstDays =
-    inspectedDotItem && !inspectedDotItem.target.executed && inspectedDotItem.remaining > 0 && dailyTarget > 0
-      ? Math.ceil(inspectedDotItem.remaining / dailyTarget)
-      : 0;
+  const inspectedEstimate = useMemo(() => {
+    if (!inspectedDotItem || inspectedDotItem.target.executed || inspectedDotItem.remaining <= 0) {
+      return null;
+    }
+    let cumulativeRemaining = 0;
+    for (const active of activeItems) {
+      cumulativeRemaining += active.remaining;
+      if (active.target.id === inspectedDotItem.target.id) break;
+    }
+    return estimateTargetCompletionByPhases({
+      remainingAmount: cumulativeRemaining,
+      today,
+      settings,
+      todayLoggedNet,
+    });
+  }, [inspectedDotItem, activeItems, today, settings, todayLoggedNet]);
+
+  const potentialFocusPctIfDeposited = useMemo(() => {
+    if (!focusItem || focusItem.target.amount <= 0 || outsideBalance <= 0) return 0;
+    return Math.min(
+      100,
+      Math.round(((focusItem.allocated + outsideBalance) / focusItem.target.amount) * 100),
+    );
+  }, [focusItem, outsideBalance]);
 
   return (
     <div className="space-y-5">
@@ -365,6 +401,23 @@ export function TargetTab({
               style={{ width: `${summary.overallProgressPercent}%` }}
             />
           </div>
+
+          {outsideBalance > 0 && focusItem && focusItem.remaining > 0 && (
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#F97316]/25 bg-white/90 px-3 py-2 text-[11px] dark:border-stone-800 dark:bg-[#161311]">
+              <p className="min-w-0 leading-snug text-stone-600 dark:text-stone-300">
+                Ada <strong className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">{formatRupiah(outsideBalance)}</strong> di dompet lain — jika disetor ke Jago,{' '}
+                <strong className="font-semibold text-[#1C1917] dark:text-stone-100">{focusItem.target.name}</strong>{' '}
+                langsung <strong className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">{potentialFocusPctIfDeposited}%</strong>.
+              </p>
+              <button
+                type="button"
+                onClick={onNavigateDompet}
+                className="shrink-0 rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-[11px] font-semibold text-[#C2410C] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:bg-orange-950/50 dark:text-[#FB923C]"
+              >
+                Setor →
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Symmetrical Milestone Dots Grid */}
@@ -443,7 +496,11 @@ export function TargetTab({
                             : ''
                         }`
                       : `${formatRupiah(inspectedDotItem.allocated)} / ${formatRupiah(inspectedDotItem.target.amount)}${
-                          inspectedEstDays > 0 ? ` · ~${inspectedEstDays} hari narik lagi` : ' · Siap diselesaikan!'
+                          inspectedEstimate && inspectedEstimate.workDaysNeeded > 0
+                            ? inspectedEstimate.estimatedDate
+                              ? ` · Est. ${formatIndonesianDate(inspectedEstimate.estimatedDate)} (${inspectedEstimate.workDaysNeeded} hr)`
+                              : ` · ~${inspectedEstimate.workDaysNeeded} hr narik`
+                            : ' · Siap diselesaikan!'
                         }`}
                   </p>
                 </div>
@@ -548,7 +605,11 @@ export function TargetTab({
             </h2>
             <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
               {focusItem.target.deadline || 'Deadline fleksibel'}
-              {focusEstimatedDays > 0 ? ` · Est. ~${focusEstimatedDays} hari narik lagi` : ''}
+              {focusEstimate && focusEstimate.workDaysNeeded > 0
+                ? focusEstimate.estimatedDate
+                  ? ` · Est. lunas ${formatIndonesianDate(focusEstimate.estimatedDate)} (${focusEstimate.workDaysNeeded} hr narik)`
+                  : ` · Est. ~${focusEstimate.workDaysNeeded} hr narik lagi`
+                : ''}
             </p>
             {focusItem.target.note && (
               <p className="mt-1.5 text-xs text-stone-600 dark:text-stone-300">
@@ -731,7 +792,7 @@ export function TargetTab({
               const { target, allocated, remaining, progressPercent, status } = item;
               const meta = statusMeta(status);
               const isConfirmDelete = confirmDeleteId === target.id;
-              const globalIdx = waterfall.findIndex((w) => w.target.id === target.id);
+              const activeIdx = activeItems.findIndex((a) => a.target.id === target.id);
 
               return (
                 <article
@@ -817,11 +878,23 @@ export function TargetTab({
                     </div>
 
                     <div className="mt-3 space-y-2 border-t border-stone-200/70 pt-2.5 dark:border-stone-800">
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="flex items-center gap-0.5">
+                      {/* Row 1: Primary Selesai button + compact order arrows */}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openCompleteModal(target)}
+                          className={`min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition active:scale-[0.98] ${
+                            status === 'SIAP BAYAR'
+                              ? 'bg-[#C2410C] text-white shadow-xs hover:bg-[#9A3412]'
+                              : 'bg-[#FFF7ED] text-[#C2410C] hover:bg-[#FFEDD5] dark:bg-orange-950/40 dark:text-[#FB923C]'
+                          }`}
+                        >
+                          Selesai
+                        </button>
+                        <div className="flex shrink-0 items-center gap-0.5">
                           <button
                             type="button"
-                            disabled={globalIdx <= 0}
+                            disabled={activeIdx <= 0}
                             onClick={() => onMoveOrder(target.id, 'up')}
                             aria-label={`Naikkan urutan ${target.name}`}
                             className="rounded-lg border border-stone-200/70 p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-30 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800"
@@ -830,7 +903,7 @@ export function TargetTab({
                           </button>
                           <button
                             type="button"
-                            disabled={globalIdx === waterfall.length - 1}
+                            disabled={activeIdx === activeItems.length - 1}
                             onClick={() => onMoveOrder(target.id, 'down')}
                             aria-label={`Turunkan urutan ${target.name}`}
                             className="rounded-lg border border-stone-200/70 p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-30 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800"
@@ -838,51 +911,41 @@ export function TargetTab({
                             <ChevronDownIcon className="h-3.5 w-3.5" />
                           </button>
                         </div>
+                      </div>
 
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openCompleteModal(target)}
-                            className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition active:scale-[0.98] ${
-                              status === 'SIAP BAYAR'
-                                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                                : 'bg-[#FFF7ED] text-[#C2410C] hover:bg-[#FFEDD5] dark:bg-orange-950/40 dark:text-[#FB923C]'
-                            }`}
-                          >
-                            Selesai
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onToggleOnHold(target.id);
-                              setFeedback(`"${target.name}" dipindahkan ke Hold / Pengingat.`);
-                            }}
-                            className="rounded-lg px-1.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
-                          >
-                            Hold
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditForm(target)}
-                            className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(isConfirmDelete ? null : target.id)}
-                            aria-label={`Hapus ${target.name}`}
-                            className="rounded-lg p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
-                          >
-                            <TrashIcon className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                      {/* Row 2: Symmetrical 3-column utility bar (never overflows 2-col cards) */}
+                      <div className="grid grid-cols-3 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onToggleOnHold(target.id);
+                            setFeedback(`"${target.name}" dipindahkan ke Hold / Pengingat.`);
+                          }}
+                          className="rounded-lg border border-stone-200/60 bg-stone-50/70 py-1 text-center text-[11px] font-medium text-amber-800 transition hover:bg-amber-50 dark:border-stone-800 dark:bg-[#161311] dark:text-amber-300 dark:hover:bg-amber-950/40"
+                        >
+                          Hold
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(target)}
+                          className="rounded-lg border border-stone-200/60 bg-stone-50/70 py-1 text-center text-[11px] font-medium text-stone-600 transition hover:bg-stone-100 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300 dark:hover:bg-stone-800"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(isConfirmDelete ? null : target.id)}
+                          aria-label={`Hapus ${target.name}`}
+                          className="flex items-center justify-center rounded-lg border border-stone-200/60 bg-stone-50/70 py-1 text-red-500 transition hover:bg-red-50 dark:border-stone-800 dark:bg-[#161311] dark:hover:bg-red-950/40"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                        </button>
                       </div>
 
                       {isConfirmDelete && (
-                        <div className="flex items-center justify-between gap-2 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs dark:bg-red-950/40">
-                          <span className="font-medium text-red-700 dark:text-red-300">Hapus target?</span>
-                          <div className="flex gap-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-red-50 px-2 py-1.5 text-xs dark:bg-red-950/40">
+                          <span className="font-medium text-red-700 dark:text-red-300">Hapus?</span>
+                          <div className="flex gap-1">
                             <button
                               type="button"
                               onClick={() => {
@@ -896,7 +959,7 @@ export function TargetTab({
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="rounded px-2 py-0.5 text-[11px] text-stone-600 dark:text-stone-300"
+                              className="rounded px-1.5 py-0.5 text-[11px] text-stone-600 dark:text-stone-300"
                             >
                               Batal
                             </button>

@@ -166,13 +166,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyTarget: 120000,
   targetActiveDays: 42,
   theme: 'light',
-  targetLayout: '1-col',
-  merintisStartDate: '',
+  targetLayout: '2-col',
+  merintisStartDate: '2026-12-20',
   merintisTotalDays: 42,
 };
 
 export const DEFAULT_WALLETS: readonly Wallet[] = [
-  { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 0, note: '', updatedAt: '' },
   { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 0, note: '', updatedAt: '' },
   {
     id: 'seabank',
@@ -190,8 +189,15 @@ export const DEFAULT_WALLETS: readonly Wallet[] = [
     note: '',
     updatedAt: '',
   },
-  { id: 'gopay', name: 'GoPay', group: 'E-Wallet Lain', balance: 0, note: '', updatedAt: '' },
-  { id: 'dana', name: 'DANA', group: 'E-Wallet Lain', balance: 0, note: '', updatedAt: '' },
+  { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 0, note: '', updatedAt: '' },
+  {
+    id: 'other',
+    name: 'Lainnya (DANA / GoPay)',
+    group: 'Cadangan Lain',
+    balance: 0,
+    note: '',
+    updatedAt: '',
+  },
 ];
 
 const DAY_STATUS_SET = new Set<string>(DAY_STATUSES);
@@ -242,7 +248,7 @@ export function createDefaultAppData(now: Date = new Date()): AppData {
     exportedAt: formatLocalIsoTimestamp(now),
     settings: {
       ...DEFAULT_SETTINGS,
-      merintisStartDate: formatLocalIsoDate(now),
+      merintisStartDate: DEFAULT_SETTINGS.merintisStartDate || formatLocalIsoDate(now),
       dailyTargetPhases: DEFAULT_DAILY_TARGET_PHASES.map((phase) => ({ ...phase })),
       weeklyOffDays: [...DEFAULT_WEEKLY_OFF_DAYS],
       hiatusRanges: DEFAULT_HIATUS_RANGES.map((range) => ({ ...range })),
@@ -1015,6 +1021,7 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
     dailyTargetPhases,
     weeklyOffDays,
     hiatusRanges,
+    lastExportedAt,
     notifications,
   } = raw.settings;
 
@@ -1059,6 +1066,10 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
     const hiatusRes = validateHiatusRanges(hiatusRanges);
     if (!hiatusRes.ok) return hiatusRes;
     validatedHiatusRanges = hiatusRes.data;
+  }
+
+  if (lastExportedAt !== undefined && typeof lastExportedAt !== 'string') {
+    return fail('settings.lastExportedAt harus string.');
   }
 
   let validatedNotifications: NotificationSettings | undefined;
@@ -1120,6 +1131,9 @@ function validateV2AppData(raw: Record<string, unknown>): ValidationResult<AppDa
   }
   if (validatedHiatusRanges !== undefined) {
     validatedSettings.hiatusRanges = validatedHiatusRanges;
+  }
+  if (lastExportedAt !== undefined && lastExportedAt.trim() !== '') {
+    validatedSettings.lastExportedAt = lastExportedAt.trim();
   }
   if (validatedNotifications !== undefined) {
     validatedSettings.notifications = validatedNotifications;

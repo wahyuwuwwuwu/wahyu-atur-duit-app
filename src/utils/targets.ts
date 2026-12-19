@@ -56,12 +56,26 @@ export function moveTargetOrder(
   const idx = ordered.findIndex((t) => t.id === targetId);
   if (idx === -1) return ordered;
 
-  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  const target = ordered[idx];
+  const isActiveTarget = !target.executed && !target.onHold;
+  const step = direction === 'up' ? -1 : 1;
+
+  let swapIdx = idx + step;
+  if (isActiveTarget) {
+    // Active queue arrows skip executed/held targets so movement is always visible in active list
+    while (
+      swapIdx >= 0 &&
+      swapIdx < ordered.length &&
+      (ordered[swapIdx].executed || ordered[swapIdx].onHold)
+    ) {
+      swapIdx += step;
+    }
+  }
   if (swapIdx < 0 || swapIdx >= ordered.length) return ordered;
 
   const next = [...ordered];
   [next[idx], next[swapIdx]] = [next[swapIdx], next[idx]];
-  return next.map((target, index) => ({ ...target, order: index + 1 }));
+  return next.map((item, index) => ({ ...item, order: index + 1 }));
 }
 
 export function upsertTarget(

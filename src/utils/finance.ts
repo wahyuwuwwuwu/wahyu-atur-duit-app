@@ -12,6 +12,7 @@ import type {
   ReconciliationStatus,
   ResolvedDailyTarget,
   TargetAllocationStatus,
+  TargetPhaseEstimate,
   TargetWaterfallItem,
   Transaction,
   TransactionSummary,
@@ -164,10 +165,11 @@ export function calculateFinanceSummary(data: FinanceSummaryInput): FinanceSumma
     totalDailyNet = txSummary.totalIncome - txSummary.routineExpense;
     totalNetCollected = txSummary.netFlow;
 
-    // Count distinct work dates where Narik / Bonus Narik Minggu yielded positive daily net
+    // Count distinct work dates where Narik / Bonus Narik Minggu or cat-shopee income yielded positive daily net
     const dayMap = new Map<string, { income: number; routine: number; isWorkDay: boolean }>();
     for (const tx of txs) {
       if (tx.type === 'transfer') continue;
+      if (tx.type === 'expense' && tx.targetId) continue;
       let entry = dayMap.get(tx.date);
       if (!entry) {
         entry = { income: 0, routine: 0, isWorkDay: false };
@@ -175,6 +177,9 @@ export function calculateFinanceSummary(data: FinanceSummaryInput): FinanceSumma
       }
       if (tx.type === 'income') {
         entry.income += tx.amount;
+        if (tx.categoryId === 'cat-shopee') {
+          entry.isWorkDay = true;
+        }
       } else if (tx.type === 'expense' && ROUTINE_EXPENSE_CATEGORY_IDS.has(tx.categoryId)) {
         entry.routine += tx.amount;
       }
@@ -660,6 +665,76 @@ export function calculatePhasedProjection(params: {
     projectedTotalFunds: currentFunds + remainingProjectedIncome,
     phases: breakdowns,
   };
+}
+
+export function estimateTargetCompletionByPhases(params: {
+  remainingAmount: number;
+  today: string;
+  settings: DailyTargetSettingsSlice;
+  todayLoggedNet?: number;
+}): TargetPhaseEstimate {
+  const needed = Math.max(0, Math.trunc(params.remainingAmount));
+  if (needed === 0) {
+    return { workDaysNeeded: 0, estimatedDate: params.today, phaseLabel: null };
+  }
+
+  const startMs = parseUtcDayMs(params.today);
+  if (startMs === null) {
+    const fallbackDaily = Math.max(0, Math.trunc(params.settings.dailyTarget));
+    return {
+      workDaysNeeded: fallbackDaily > 0 ? Math.ceil(needed / fallbackDaily) : 0,
+      estimatedDate: null,
+      phaseLabel: null,
+    };
+  }
+
+  const phases = [...(params.settings.dailyTargetPhases ?? [])].sort((a, b) =>
+    a.startDate.localeCompare(b.startDate),
+  );
+  // If today is before the first scheduled phase start, start simulation from the phase start date
+  const firstPhaseStartMs =
+    phases.length > 0 ? parseUtcDayMs(phases[0].startDate) : null;
+  const simStartMs =
+    firstPhaseStartMs !== null && firstPhaseStartMs > startMs ? firstPhaseStartMs : startMs;
+
+  const todayLoggedNet = Math.max(0, Math.trunc(params.todayLoggedNet ?? 0));
+  let accumulated = 0;
+  let workDaysNeeded = 0;
+  let lastPhaseLabel: string | null = null;
+  const maxDays = 730;
+
+  for (let i = 0; i < maxDays; i += 1) {
+    const iso = formatUtcIsoDate(simStartMs + i * 86_400_000);
+    const resolved = resolveDailyTargetForDate(iso, params.settings);
+    if (resolved.isOffDay || resolved.targetAmount <= 0) continue;
+
+    const dayGain =
+      iso === params.today
+        ? Math.max(0, resolved.targetAmount - todayLoggedNet)
+        : resolved.targetAmount;
+    if (dayGain <= 0) continue;
+
+    workDaysNeeded += 1;
+    accumulated += dayGain;
+    lastPhaseLabel = resolved.phaseLabel;
+
+    if (accumulated >= needed) {
+      return {
+        workDaysNeeded,
+        estimatedDate: iso,
+        phaseLabel: lastPhaseLabel,
+      };
+    }
+  }
+
+  return { workDaysNeeded: 0, estimatedDate: null, phaseLabel: lastPhaseLabel };
+}
+
+export function daysBetweenIsoDates(fromIso: string, toIso: string): number | null {
+  const fromMs = parseUtcDayMs(fromIso.slice(0, 10));
+  const toMs = parseUtcDayMs(toIso.slice(0, 10));
+  if (fromMs === null || toMs === null) return null;
+  return Math.floor((toMs - fromMs) / 86_400_000);
 }
 
 export function calculateMerintisProgress(params: {

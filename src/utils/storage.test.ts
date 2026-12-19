@@ -167,17 +167,16 @@ const SCHEMA_V2_PAYLOAD: AppData = {
 };
 
 describe('createDefaultAppData & localStorage persistence', () => {
-  it('creates valid v2 default data with 6 default wallets, 9 categories, phased plan, and 13 seed targets', () => {
+  it('creates valid v2 default data with 5 default wallets, 9 categories, phased plan, and 13 seed targets', () => {
     const data = createDefaultAppData(new Date(2026, 11, 14, 19, 30, 0));
     expect(data.schemaVersion).toBe(2);
-    expect(data.wallets).toHaveLength(6);
+    expect(data.wallets).toHaveLength(5);
     expect(data.wallets.map((w) => w.id)).toEqual([
-      'cash',
       'jago',
       'seabank',
       'shopeepay',
-      'gopay',
-      'dana',
+      'cash',
+      'other',
     ]);
     expect(data.categories).toHaveLength(9);
     expect(data.targets).toHaveLength(13);
@@ -188,8 +187,8 @@ describe('createDefaultAppData & localStorage persistence', () => {
       dailyTarget: 120000,
       targetActiveDays: 42,
       theme: 'light',
-      targetLayout: '1-col',
-      merintisStartDate: '2026-12-14',
+      targetLayout: '2-col',
+      merintisStartDate: '2026-12-20',
       merintisTotalDays: 42,
       weeklyOffDays: [5],
     });
@@ -240,14 +239,11 @@ describe('v1 -> v2 automatic migration (lossless & zero wallet double-counting)'
     expect(migrated.settings.merintisStartDate).toBe('2026-12-14');
     expect(migrated.settings.merintisTotalDays).toBe(72);
 
-    // All 5 v1 wallets (including 'other') MUST stay intact with verbatim balances,
-    // and new defaults (GoPay & DANA) are appended at balance 0 without double-counting!
+    // All 5 v1 wallets (including 'other') MUST stay intact with verbatim balances without double-counting!
     for (const oldWallet of LEGACY_V1_PAYLOAD.wallets) {
       expect(migrated.wallets.find((w) => w.id === oldWallet.id)).toEqual(oldWallet);
     }
-    expect(migrated.wallets.find((w) => w.id === 'gopay')?.balance).toBe(0);
-    expect(migrated.wallets.find((w) => w.id === 'dana')?.balance).toBe(0);
-    expect(migrated.wallets).toHaveLength(7);
+    expect(migrated.wallets).toHaveLength(5);
 
     const totalWalletsBefore = LEGACY_V1_PAYLOAD.wallets.reduce((s, w) => s + w.balance, 0);
     const totalWalletsAfter = migrated.wallets.reduce((s, w) => s + w.balance, 0);
@@ -761,6 +757,7 @@ describe('schema v2 backward compatibility & validation for phased targets, off-
     payload.settings.hiatusRanges = [
       { id: 'h1', label: 'GrowClie', startDate: '2027-02-07', endDate: '2027-03-14' },
     ];
+    payload.settings.lastExportedAt = '2026-12-19';
     payload.targets[0].onHold = true;
 
     const res = validateAppData(payload);
@@ -769,6 +766,7 @@ describe('schema v2 backward compatibility & validation for phased targets, off-
       expect(res.data.settings.weeklyOffDays).toEqual([1, 5]);
       expect(res.data.settings.dailyTargetPhases).toHaveLength(1);
       expect(res.data.settings.hiatusRanges).toHaveLength(1);
+      expect(res.data.settings.lastExportedAt).toBe('2026-12-19');
       expect(res.data.targets[0].onHold).toBe(true);
     }
   });

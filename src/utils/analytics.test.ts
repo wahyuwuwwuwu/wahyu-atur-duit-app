@@ -98,16 +98,28 @@ const SAMPLE_TXS: Transaction[] = [
     note: 'Bonus akhir tahun',
   },
   // Same year, different month (2026-03-10)
-  {
-    id: 't9',
-    type: 'expense',
-    amount: 75000,
-    date: '2026-03-10',
-    time: '10:00',
-    categoryId: 'cat-bills',
-    walletId: 'seabank',
-    note: 'Kuota internet',
-  },
+    {
+      id: 't9',
+      type: 'expense',
+      amount: 75000,
+      date: '2026-03-10',
+      time: '10:00',
+      categoryId: 'cat-bills',
+      walletId: 'seabank',
+      note: 'Kuota internet',
+    },
+    // Target execution expense MUST NOT inflate operational analytics
+    {
+      id: 't-target-payoff',
+      type: 'expense',
+      amount: 850000,
+      date: '2026-12-14',
+      time: '21:30',
+      categoryId: 'cat-bills',
+      walletId: 'jago',
+      note: 'Selesai target: Iuran Motor',
+      targetId: 't-1',
+    },
 ];
 
 describe('analytics period shifting & formatting', () => {

@@ -260,8 +260,9 @@ export function buildAnalyticsReport(
 
   for (const tx of transactions) {
     if (tx.date < dateFrom || tx.date > dateTo) continue;
-    // Transfers move money between own wallets and never count as income or expense
+    // Transfers and target-payoff expenses do not inflate operational spending analytics
     if (tx.type === 'transfer') continue;
+    if (tx.type === 'expense' && tx.targetId) continue;
 
     transactionCount += 1;
 
