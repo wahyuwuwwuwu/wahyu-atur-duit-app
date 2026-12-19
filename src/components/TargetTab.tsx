@@ -103,6 +103,7 @@ export function TargetTab({
   const imageInputRef = useRef<HTMLInputElement>(null);
 
   const [viewTab, setViewTab] = useState<'active' | 'completed'>('active');
+  const [selectedDotId, setSelectedDotId] = useState<string | null>(null);
 
   // Add / Edit modal state
   const [formOpen, setFormOpen] = useState(false);
@@ -281,6 +282,20 @@ export function TargetTab({
       ? Math.ceil(focusItem.remaining / dailyTarget)
       : 0;
 
+  const inspectedDotItem = useMemo(
+    () =>
+      waterfall.find((w) => w.target.id === selectedDotId) ??
+      focusItem ??
+      completedItems[0] ??
+      null,
+    [waterfall, selectedDotId, focusItem, completedItems],
+  );
+
+  const inspectedEstDays =
+    inspectedDotItem && !inspectedDotItem.target.executed && inspectedDotItem.remaining > 0 && dailyTarget > 0
+      ? Math.ceil(inspectedDotItem.remaining / dailyTarget)
+      : 0;
+
   return (
     <div className="space-y-5">
       {/* Page Header */}
@@ -298,34 +313,49 @@ export function TargetTab({
         </button>
       </div>
 
-      {/* Brankas Bank Jago Summary + Milestone Dots */}
-      <section className="rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              Brankas Target (Bank Jago)
-            </p>
-            <p className="tabular-nums mt-0.5 text-2xl font-bold tracking-tight text-[#C2410C] dark:text-[#FB923C]">
-              {formatRupiah(vaultBalance)}
-            </p>
+      {/* Brankas Bank Jago Summary + Symmetrical Milestone Dots Board */}
+      <section className="overflow-hidden rounded-2xl border border-[#F97316]/30 bg-white shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
+        {/* Warm Classic Header */}
+        <div className="bg-gradient-to-br from-[#FFF7ED] via-white to-white p-4 pb-3.5 dark:from-orange-950/35 dark:via-[#1F1B18] dark:to-[#1F1B18]">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                Brankas Target (Bank Jago)
+              </p>
+              <p className="tabular-nums mt-0.5 text-2xl font-bold tracking-tight text-[#C2410C] dark:text-[#FB923C]">
+                {formatRupiah(vaultBalance)}
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="tabular-nums inline-block rounded-lg bg-[#C2410C] px-2.5 py-1 text-xs font-semibold text-white shadow-xs">
+                {completedItems.length}/{targets.length} Tercapai
+              </span>
+              <p className="tabular-nums mt-1 text-[11px] font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                Progres {summary.overallProgressPercent}%
+              </p>
+            </div>
           </div>
-          <span className="tabular-nums rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-xs font-semibold text-[#C2410C] dark:bg-orange-950/50 dark:text-[#FB923C]">
-            {completedItems.length}/{targets.length} selesai
-          </span>
+
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-orange-100 dark:bg-stone-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#FB923C] to-[#C2410C] transition-[width] duration-500 ease-out"
+              style={{ width: `${summary.overallProgressPercent}%` }}
+            />
+          </div>
         </div>
 
-        {/* Milestone Dots (Bulet-bulet Progres Target) */}
+        {/* Symmetrical Milestone Dots Grid (grid-cols-8 -> 16 target = 2 baris rata simetris) */}
         {waterfall.length > 0 && (
-          <div className="mt-3.5 rounded-xl bg-stone-50/80 p-3 dark:bg-[#161311]">
+          <div className="border-t border-stone-200/70 bg-stone-50/70 p-4 dark:border-stone-800 dark:bg-[#161311]">
             <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
-              <span className="font-medium">Peta Progres Target</span>
-              <span className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">
-                {summary.overallProgressPercent}%
+              <span className="font-semibold text-[#1C1917] dark:text-stone-200">
+                Peta Misi Target
               </span>
+              <span>Ketuk nomor untuk lihat detail</span>
             </div>
 
             <div
-              className="mt-2.5 flex flex-wrap items-center gap-2"
+              className="mt-3 grid grid-cols-8 gap-y-2.5 gap-x-1.5"
               role="list"
               aria-label="Titik progres target"
             >
@@ -333,22 +363,29 @@ export function TargetTab({
                 const isDone = item.target.executed;
                 const isFocus = focusItem?.target.id === item.target.id;
                 const isReady = item.status === 'SIAP BAYAR';
+                const isSelected = inspectedDotItem?.target.id === item.target.id;
+
                 return (
                   <button
                     key={item.target.id}
                     type="button"
                     role="listitem"
-                    onClick={() => setViewTab(isDone ? 'completed' : 'active')}
-                    title={`#${item.target.order} ${item.target.name} — ${isDone ? 'Selesai' : isFocus ? 'Fokus Saat Ini' : statusMeta(item.status).label}`}
+                    onClick={() => setSelectedDotId(item.target.id)}
+                    title={`#${item.target.order} ${item.target.name}`}
                     aria-label={`Target #${item.target.order} ${item.target.name}: ${isDone ? 'Selesai' : isFocus ? 'Fokus saat ini' : 'Antri'}`}
-                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold transition active:scale-95 ${
+                    aria-pressed={isSelected}
+                    className={`tabular-nums mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold transition active:scale-95 ${
                       isDone
-                        ? 'bg-emerald-500 text-white'
+                        ? 'bg-[#C2410C] text-white shadow-xs'
                         : isFocus
-                          ? 'bg-[#F97316] text-white ring-3 ring-orange-200 dark:bg-[#FB923C] dark:ring-orange-900/70'
+                          ? 'bg-[#F97316] text-white ring-4 ring-[#F97316]/25 shadow-sm dark:bg-[#FB923C] dark:ring-[#FB923C]/25'
                           : isReady
-                            ? 'bg-emerald-200 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200'
-                            : 'bg-stone-200 text-stone-500 dark:bg-stone-700 dark:text-stone-300'
+                            ? 'border-2 border-[#F97316] bg-[#FFF7ED] text-[#C2410C] dark:border-[#FB923C] dark:bg-orange-950/50 dark:text-[#FB923C]'
+                            : 'border border-stone-200 bg-white text-stone-500 hover:border-[#F97316]/50 dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-400'
+                    } ${
+                      isSelected && !isFocus
+                        ? 'ring-2 ring-[#C2410C]/60 ring-offset-2 ring-offset-stone-50 dark:ring-offset-[#161311]'
+                        : ''
                     }`}
                   >
                     {isDone ? '✓' : item.target.order}
@@ -357,29 +394,77 @@ export function TargetTab({
               })}
             </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-stone-500 dark:text-stone-400">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                Selesai ({completedItems.length})
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-[#F97316]" />
-                Fokus
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-stone-300 dark:bg-stone-600" />
-                Antri ({Math.max(0, activeItems.length - 1)})
-              </span>
+            {/* Interactive Reminder Strip */}
+            {inspectedDotItem && (
+              <div className="mt-3.5 flex items-center justify-between gap-2.5 rounded-xl border border-[#F97316]/25 bg-white px-3 py-2.5 shadow-2xs dark:border-stone-800 dark:bg-[#1F1B18]">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="tabular-nums rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
+                      {inspectedDotItem.target.executed
+                        ? `✓ #${inspectedDotItem.target.order} Selesai`
+                        : focusItem?.target.id === inspectedDotItem.target.id
+                          ? `Fokus #${inspectedDotItem.target.order}`
+                          : `#${inspectedDotItem.target.order} ${statusMeta(inspectedDotItem.status).label}`}
+                    </span>
+                    <span className="truncate text-xs font-semibold text-[#1C1917] dark:text-stone-100">
+                      {inspectedDotItem.target.name}
+                    </span>
+                  </div>
+                  <p className="tabular-nums mt-0.5 truncate text-[11px] text-stone-500 dark:text-stone-400">
+                    {inspectedDotItem.target.executed
+                      ? `${formatRupiah(inspectedDotItem.target.actualPaidAmount ?? inspectedDotItem.target.amount)}${
+                          inspectedDotItem.target.executedAt
+                            ? ` · Lunas ${formatIndonesianDate(inspectedDotItem.target.executedAt.slice(0, 10))}`
+                            : ''
+                        }`
+                      : `${formatRupiah(inspectedDotItem.allocated)} / ${formatRupiah(inspectedDotItem.target.amount)}${
+                          inspectedEstDays > 0 ? ` · ~${inspectedEstDays} hari narik lagi` : ' · Siap diselesaikan!'
+                        }`}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (inspectedDotItem.target.executed) {
+                      setViewTab('completed');
+                    } else {
+                      openCompleteModal(inspectedDotItem.target);
+                    }
+                  }}
+                  className="shrink-0 rounded-lg bg-[#FFF7ED] px-2.5 py-1.5 text-[11px] font-semibold text-[#C2410C] transition hover:bg-[#FFEDD5] active:scale-[0.98] dark:bg-orange-950/50 dark:text-[#FB923C]"
+                >
+                  {inspectedDotItem.target.executed ? 'Lihat' : 'Selesaikan'}
+                </button>
+              </div>
+            )}
+
+            {/* Symmetrical Compact Legend */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-[#C2410C]" />
+                  Selesai ({completedItems.length})
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-[#F97316]" />
+                  Fokus
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full border border-stone-300 bg-white dark:border-stone-600 dark:bg-stone-800" />
+                  Antri ({Math.max(0, activeItems.length - 1)})
+                </span>
+              </div>
               {readyCount > 0 && (
-                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                  · {readyCount} siap bayar
+                <span className="font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                  {readyCount} siap bayar
                 </span>
               )}
             </div>
           </div>
         )}
 
-        <div className="mt-3 flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
+        <div className="flex items-center justify-between border-t border-stone-200/70 px-4 py-2.5 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
           <span>
             Tercapai{' '}
             <strong className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-200">
@@ -472,11 +557,7 @@ export function TargetTab({
               <button
                 type="button"
                 onClick={() => openCompleteModal(focusItem.target)}
-                className={`rounded-xl px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition active:scale-[0.98] ${
-                  focusItem.status === 'SIAP BAYAR'
-                    ? 'bg-emerald-700 hover:bg-emerald-800'
-                    : 'bg-[#C2410C] hover:bg-[#9A3412]'
-                }`}
+                className="rounded-xl bg-[#C2410C] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
               >
                 Selesaikan Target
               </button>
@@ -532,7 +613,7 @@ export function TargetTab({
             onClick={() => setViewTab('completed')}
             className={`tabular-nums rounded-lg px-3 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
               viewTab === 'completed'
-                ? 'bg-emerald-700 text-white'
+                ? 'bg-[#C2410C] text-white'
                 : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
@@ -1182,7 +1263,7 @@ export function TargetTab({
               <button
                 type="submit"
                 form="target-complete-form"
-                className="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 active:scale-[0.98]"
+                className="rounded-xl bg-[#C2410C] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
               >
                 Konfirmasi Selesai ✓
               </button>

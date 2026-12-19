@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import type {
   AppData,
   AppSettings,
@@ -24,7 +24,7 @@ import {
   parseAndValidateImportJson,
   resolveNotificationSettings,
 } from '../utils/storage';
-import { CloseIcon } from './Icons';
+import { ModalSheet } from './ModalSheet';
 
 const WEEKDAY_OPTIONS = [
   { value: 1, short: 'Min', full: 'Minggu' },
@@ -102,14 +102,6 @@ export function SettingsModal({
   const storageUsage = getStorageUsageInfo(data);
   const usedKb = Math.max(1, Math.round(storageUsage.usedBytes / 1024));
   const limitKb = Math.round(storageUsage.limitBytes / 1024);
-
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
 
   function formatNotificationStatus(
     res: NotificationSyncResult,
@@ -361,33 +353,15 @@ export function SettingsModal({
   }
 
   return (
-    <div
-      className="animate-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-[#1C1917]/50 p-3 sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-title"
-      onClick={onClose}
+    <ModalSheet
+      title="Pengaturan"
+      subtitle="Target harian, tema, notifikasi lokal & backup"
+      titleId="settings-title"
+      closeLabel="Tutup pengaturan"
+      onClose={onClose}
     >
-      <div
-        className="animate-sheet-enter max-h-[90vh] w-full max-w-[456px] overflow-y-auto rounded-2xl border border-stone-200/70 bg-white p-5 shadow-sm dark:border-stone-800 dark:bg-[#1F1B18]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <h2 id="settings-title" className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-            Pengaturan
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup pengaturan"
-            className="rounded-lg p-1.5 text-stone-500 transition hover:bg-stone-100 active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800"
-          >
-            <CloseIcon />
-          </button>
-        </div>
-
         {/* Parameter & Tema */}
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="setting-daily-target" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
               Target Harian
@@ -956,7 +930,6 @@ export function SettingsModal({
             </p>
           )}
         </div>
-      </div>
-    </div>
+    </ModalSheet>
   );
 }

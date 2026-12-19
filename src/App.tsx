@@ -28,11 +28,13 @@ import {
   addBatchTransactionsWithWalletSync,
   addTransactionWithWalletSync,
   adjustWalletBalance,
+  applyGrossRecapToState,
   calculateFinanceSummary,
   deleteTransactionWithWalletSync,
   getVaultBalances,
   PRIMARY_VAULT_WALLET_ID,
   updateTransactionWithWalletSync,
+  type GrossRecapCommitInput,
 } from './utils/finance';
 import { getTodayIsoDate } from './utils/journal';
 import {
@@ -285,6 +287,18 @@ export default function App() {
       ...addBatchTransactionsWithWalletSync(
         { transactions: prev.transactions, wallets: prev.wallets },
         txs,
+        updatedAt,
+      ),
+    }));
+  }
+
+  function handleSaveGrossRecap(input: GrossRecapCommitInput) {
+    const updatedAt = formatLocalIsoTimestamp();
+    updateData((prev) => ({
+      ...prev,
+      ...applyGrossRecapToState(
+        { transactions: prev.transactions, wallets: prev.wallets },
+        input,
         updatedAt,
       ),
     }));
@@ -638,6 +652,7 @@ export default function App() {
                 initialFilter={txPresetFilter}
                 onAddTransaction={handleAddTransaction}
                 onAddBatchTransactions={handleAddBatchTransactions}
+                onSaveGrossRecap={handleSaveGrossRecap}
                 onUpdateTransaction={handleUpdateTransaction}
                 onDeleteTransaction={handleDeleteTransaction}
                 onUpsertCategory={handleUpsertCategory}

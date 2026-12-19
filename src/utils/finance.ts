@@ -356,6 +356,31 @@ export function addBatchTransactionsWithWalletSync(
   };
 }
 
+export interface GrossRecapCommitInput {
+  baseWalletBalances: Record<string, number>;
+  newTransactions: readonly Transaction[];
+}
+
+export function applyGrossRecapToState(
+  state: { transactions: readonly Transaction[]; wallets: readonly Wallet[] },
+  input: GrossRecapCommitInput,
+  updatedAt: string,
+): { transactions: Transaction[]; wallets: Wallet[] } {
+  const baseWallets = state.wallets.map((wallet) => {
+    const edited = input.baseWalletBalances[wallet.id];
+    if (edited !== undefined && Number.isSafeInteger(edited) && edited >= 0 && edited !== wallet.balance) {
+      return { ...wallet, balance: edited, updatedAt };
+    }
+    return { ...wallet };
+  });
+
+  return addBatchTransactionsWithWalletSync(
+    { transactions: state.transactions, wallets: baseWallets },
+    input.newTransactions,
+    updatedAt,
+  );
+}
+
 export function updateTransactionWithWalletSync(
   state: { transactions: readonly Transaction[]; wallets: readonly Wallet[] },
   oldTxId: string,

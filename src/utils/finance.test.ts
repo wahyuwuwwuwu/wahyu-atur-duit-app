@@ -13,6 +13,7 @@ import {
   addBatchTransactionsWithWalletSync,
   addTransactionWithWalletSync,
   adjustWalletBalance,
+  applyGrossRecapToState,
   applyTransactionToWallets,
   calculateDailyLogSummary,
   calculateFinanceSummary,
@@ -616,5 +617,76 @@ describe('v2 categories, transactions, wallet sync & merintis progress', () => {
     const txSummary = calculateTransactionSummary(synced.transactions);
     expect(txSummary.totalExpense).toBe(25000);
     expect(txSummary.routineExpense).toBe(25000);
+  });
+
+  it('commits 2-step gross recap with base wallet edits, multi-wallet income, and per-wallet expenses atomically', () => {
+    const wallets: Wallet[] = [
+      { id: 'jago', name: 'Bank Jago', group: 'Brankas Target', balance: 5000, note: '', updatedAt: '' },
+      { id: 'cash', name: 'Cash', group: 'Tunai Harian', balance: 216000, note: '', updatedAt: '' },
+      { id: 'shopeepay', name: 'ShopeePay', group: 'Operasional & Transit', balance: 0, note: '', updatedAt: '' },
+    ];
+
+    const res = applyGrossRecapToState(
+      { transactions: [], wallets },
+      {
+        // Step 1 real base edit on Cash (216k -> 220k) + multi-wallet income (Jago +100k, ShopeePay +50k)
+        // Step 2 expense: Bensin 20k taken from Cash, Makan 15k taken from ShopeePay
+        baseWalletBalances: { cash: 220000 },
+        newTransactions: [
+          {
+            id: 'tx-g1',
+            type: 'income',
+            amount: 100000,
+            date: '2026-12-19',
+            time: '20:00',
+            categoryId: 'cat-shopee',
+            walletId: 'jago',
+            note: 'Rekap kotor',
+            dayStatus: 'Narik',
+            affectsWallet: true,
+          },
+          {
+            id: 'tx-g2',
+            type: 'income',
+            amount: 50000,
+            date: '2026-12-19',
+            time: '20:00',
+            categoryId: 'cat-shopee',
+            walletId: 'shopeepay',
+            note: 'Rekap kotor',
+            dayStatus: 'Narik',
+            affectsWallet: true,
+          },
+          {
+            id: 'tx-g3',
+            type: 'expense',
+            amount: 20000,
+            date: '2026-12-19',
+            time: '20:00',
+            categoryId: 'cat-operational',
+            walletId: 'cash',
+            note: 'Bensin',
+            affectsWallet: true,
+          },
+          {
+            id: 'tx-g4',
+            type: 'expense',
+            amount: 15000,
+            date: '2026-12-19',
+            time: '20:00',
+            categoryId: 'cat-food',
+            walletId: 'shopeepay',
+            note: 'Makan',
+            affectsWallet: true,
+          },
+        ],
+      },
+      '2026-12-19T20:00:00+07:00',
+    );
+
+    expect(res.transactions).toHaveLength(4);
+    expect(res.wallets.find((w) => w.id === 'jago')?.balance).toBe(105000);
+    expect(res.wallets.find((w) => w.id === 'cash')?.balance).toBe(200000);
+    expect(res.wallets.find((w) => w.id === 'shopeepay')?.balance).toBe(35000);
   });
 });

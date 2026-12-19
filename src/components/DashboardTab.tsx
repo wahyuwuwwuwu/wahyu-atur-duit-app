@@ -340,6 +340,38 @@ export function DashboardTab({
             </span>
           </div>
         </div>
+
+        {/* Mini Tracker Target Harian */}
+        {data.settings.dailyTarget > 0 && (() => {
+          const dailyPct = Math.min(
+            100,
+            Math.max(0, Math.round((todayStats.net / data.settings.dailyTarget) * 100)),
+          );
+          const remainingDaily = Math.max(0, data.settings.dailyTarget - todayStats.net);
+          return (
+            <div className="mt-3 border-t border-stone-200/70 pt-3 dark:border-stone-800">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-stone-500 dark:text-stone-400">
+                  Target Harian{' '}
+                  <strong className="tabular-nums font-semibold text-[#1C1917] dark:text-stone-200">
+                    {formatRupiah(data.settings.dailyTarget)}
+                  </strong>
+                </span>
+                <span className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                  {remainingDaily === 0
+                    ? 'Tercapai ✓'
+                    : `Kurang ${formatRupiah(remainingDaily)}`}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FB923C] to-[#C2410C] transition-[width] duration-500 ease-out"
+                  style={{ width: `${dailyPct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })()}
       </section>
 
       {/* Grid 2x2 KPI (uniform heights) */}
