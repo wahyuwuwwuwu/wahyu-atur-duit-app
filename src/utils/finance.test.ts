@@ -881,4 +881,37 @@ describe('phased daily target, weekly off-days, hiatus ranges & hold exclusion',
     });
     expect(fin.activeWorkDays).toBe(1);
   });
+
+  it('computes upgraded Push Opsi A (220k/160k/120k) surplus accurately (+Rp128.500 vs Rp5.856.000)', () => {
+    const opsiASettings = {
+      ...phasedSettings,
+      dailyTargetPhases: [
+        { id: 'phase-1', label: 'Fase 1 (Ngebut)', startDate: '2026-12-20', endDate: '2026-12-25', dailyTarget: 220000 },
+        { id: 'phase-2', label: 'Fase 2 (Transisi)', startDate: '2026-12-26', endDate: '2026-12-31', dailyTarget: 160000 },
+        { id: 'phase-3', label: 'Fase 3 (Standar)', startDate: '2027-01-01', endDate: '2027-02-06', dailyTarget: 120000 },
+      ],
+    };
+    const proj = calculatePhasedProjection({
+      settings: opsiASettings,
+      currentFunds: 244500,
+      today: '2026-12-19',
+    });
+    expect(proj.totalWorkDays).toBe(42);
+    expect(proj.totalProjectedIncome).toBe(5740000);
+    expect(proj.projectedTotalFunds).toBe(5984500);
+    expect(proj.projectedTotalFunds - 5856000).toBe(128500);
+
+    // Iuran Motor Des (needs 845k): 4 days x 220k = 880k -> Wed 23 Dec (2 days ahead of Max 25 Dec!)
+    expect(
+      estimateTargetCompletionByPhases({
+        remainingAmount: 845000,
+        today: '2026-12-19',
+        settings: opsiASettings,
+      }),
+    ).toEqual({
+      workDaysNeeded: 4,
+      estimatedDate: '2026-12-23',
+      phaseLabel: 'Fase 1 (Ngebut)',
+    });
+  });
 });

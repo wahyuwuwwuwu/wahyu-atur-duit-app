@@ -133,14 +133,14 @@ export const DEFAULT_DAILY_TARGET_PHASES: readonly DailyTargetPhase[] = [
     label: 'Fase 1 (Ngebut)',
     startDate: '2026-12-20',
     endDate: '2026-12-25',
-    dailyTarget: 200000,
+    dailyTarget: 220000,
   },
   {
     id: 'phase-2',
     label: 'Fase 2 (Transisi)',
     startDate: '2026-12-26',
     endDate: '2026-12-31',
-    dailyTarget: 150000,
+    dailyTarget: 160000,
   },
   {
     id: 'phase-3',

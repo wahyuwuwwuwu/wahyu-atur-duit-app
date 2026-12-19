@@ -404,11 +404,10 @@ export function TargetTab({
 
           {outsideBalance > 0 && focusItem && focusItem.remaining > 0 && (
             <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#F97316]/25 bg-white/90 px-3 py-2 text-[11px] dark:border-stone-800 dark:bg-[#161311]">
-              <p className="min-w-0 leading-snug text-stone-600 dark:text-stone-300">
-                Ada <strong className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">{formatRupiah(outsideBalance)}</strong> di dompet lain — jika disetor ke Jago,{' '}
-                <strong className="font-semibold text-[#1C1917] dark:text-stone-100">{focusItem.target.name}</strong>{' '}
-                langsung <strong className="tabular-nums font-semibold text-[#C2410C] dark:text-[#FB923C]">{potentialFocusPctIfDeposited}%</strong>.
-              </p>
+              <span className="tabular-nums truncate font-medium text-stone-600 dark:text-stone-300">
+                Luar Jago <strong className="text-[#C2410C] dark:text-[#FB923C]">{formatRupiah(outsideBalance)}</strong> → Fokus jadi{' '}
+                <strong className="text-[#1C1917] dark:text-stone-100">{potentialFocusPctIfDeposited}%</strong>
+              </span>
               <button
                 type="button"
                 onClick={onNavigateDompet}
@@ -425,9 +424,13 @@ export function TargetTab({
           <div className="border-t border-stone-200/70 bg-stone-50/70 p-4 dark:border-stone-800 dark:bg-[#161311]">
             <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
               <span className="font-semibold text-[#1C1917] dark:text-stone-200">
-                Peta Misi Target
+                Peta Misi
               </span>
-              <span>Ketuk nomor untuk lihat detail</span>
+              {readyCount > 0 && (
+                <span className="font-semibold text-[#C2410C] dark:text-[#FB923C]">
+                  {readyCount} siap bayar
+                </span>
+              )}
             </div>
 
             <div
@@ -1158,18 +1161,9 @@ export function TargetTab({
       {/* View 3: Hold / Pengingat (Excluded from Active Totals) */}
       {viewTab === 'hold' && (
         <section aria-label="Target Hold dan Pengingat" className="space-y-3">
-          <p className="rounded-xl border border-stone-200/70 bg-stone-50/90 px-3 py-2 text-[11px] leading-relaxed text-stone-600 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-400">
-            Target di bagian <strong className="font-semibold text-[#1C1917] dark:text-stone-200">Hold / Pengingat</strong> tidak ikut dihitung dalam total target aktif maupun progress bar utama. Aktifkan kembali kapan saja saat siap dikejar.
-          </p>
-
           {heldItems.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center dark:border-stone-800 dark:bg-[#1F1B18]/60">
-              <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
-                Belum ada target di daftar Hold / Pengingat
-              </p>
-              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-                Ketuk tombol Hold pada target aktif atau tambah target baru dengan status Hold.
-              </p>
+            <div className="rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center text-xs font-medium text-stone-400 dark:border-stone-800 dark:bg-[#1F1B18]/60">
+              Belum ada target Hold / Pengingat
             </div>
           ) : (
             heldItems.map(({ target }) => {

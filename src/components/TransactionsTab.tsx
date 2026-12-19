@@ -1,20 +1,18 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
-import {
-  DAY_STATUSES,
-  type AppSettings,
-  type Category,
-  type CategoryIconKey,
-  type DayStatus,
-  type Transaction,
-  type TransactionType,
-  type Wallet,
+import type {
+  AppSettings,
+  Category,
+  CategoryIconKey,
+  DayStatus,
+  Transaction,
+  TransactionType,
+  Wallet,
 } from '../types';
 import {
   formatRupiah,
   isPrimaryVaultWallet,
   PRIMARY_VAULT_WALLET_ID,
   resolveDailyTargetForDate,
-  type GrossRecapCommitInput,
 } from '../utils/finance';
 import {
   formatIndonesianDate,
@@ -39,7 +37,6 @@ import {
   CategoryIcon,
   PlusIcon,
   TransferIcon,
-  TrashIcon,
 } from './Icons';
 
 interface TransactionsTabProps {
@@ -51,7 +48,6 @@ interface TransactionsTabProps {
   initialFilter?: Partial<TransactionFilter> | null;
   onAddTransaction: (tx: Transaction) => void;
   onAddBatchTransactions: (txs: Transaction[]) => void;
-  onSaveGrossRecap: (input: GrossRecapCommitInput) => void;
   onUpdateTransaction: (oldTxId: string, nextTx: Transaction) => void;
   onDeleteTransaction: (txId: string) => void;
   onUpsertCategory: (input: CategoryInput) => void;
@@ -62,69 +58,71 @@ interface QuickPreset {
   label: string;
   icon: CategoryIconKey;
   type: 'income' | 'expense';
-  preferredCategoryId: string;
-  preferredWalletId: string;
+  categoryId: string;
+  walletId: string;
   note: string;
   dayStatus?: DayStatus;
 }
 
 const QUICK_PRESETS: readonly QuickPreset[] = [
   {
-    id: 'preset-shopee',
-    label: 'Narik Shopee',
+    id: 'p-narik',
+    label: 'Narik',
     icon: 'bike',
     type: 'income',
-    preferredCategoryId: 'cat-shopee',
-    preferredWalletId: 'shopeepay',
+    categoryId: 'cat-shopee',
+    walletId: PRIMARY_VAULT_WALLET_ID,
     note: '',
     dayStatus: 'Narik',
   },
   {
-    id: 'preset-bensin',
+    id: 'p-bensin',
     label: 'Bensin',
     icon: 'fuel',
     type: 'expense',
-    preferredCategoryId: 'cat-operational',
-    preferredWalletId: 'cash',
+    categoryId: 'cat-operational',
+    walletId: 'cash',
     note: 'Bensin',
   },
   {
-    id: 'preset-makan',
+    id: 'p-makan',
     label: 'Makan',
     icon: 'utensils',
     type: 'expense',
-    preferredCategoryId: 'cat-food',
-    preferredWalletId: 'cash',
+    categoryId: 'cat-food',
+    walletId: 'cash',
     note: 'Makan',
   },
   {
-    id: 'preset-parkir',
+    id: 'p-parkir',
     label: 'Parkir',
     icon: 'car',
     type: 'expense',
-    preferredCategoryId: 'cat-operational',
-    preferredWalletId: 'cash',
+    categoryId: 'cat-operational',
+    walletId: 'cash',
     note: 'Parkir',
   },
   {
-    id: 'preset-servis',
+    id: 'p-servis',
     label: 'Servis',
     icon: 'wrench',
     type: 'expense',
-    preferredCategoryId: 'cat-service',
-    preferredWalletId: 'cash',
+    categoryId: 'cat-service',
+    walletId: 'cash',
     note: 'Servis',
   },
 ];
 
-function makeTransactionId(): string {
+const QUICK_AMOUNTS = [10000, 20000, 50000, 100000] as const;
+
+function makeId(prefix = 'tx'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `tx-${crypto.randomUUID()}`;
+    return `${prefix}-${crypto.randomUUID()}`;
   }
-  return `tx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function findWalletOrFallback(wallets: readonly Wallet[], preferredId: string): string {
+function findWallet(wallets: readonly Wallet[], preferredId: string): string {
   return wallets.find((w) => w.id === preferredId)?.id ?? wallets[0]?.id ?? 'cash';
 }
 
@@ -132,7 +130,7 @@ function findOtherWallet(wallets: readonly Wallet[], excludeId: string): string 
   return wallets.find((w) => w.id !== excludeId)?.id ?? '';
 }
 
-function findCategoryOrFallback(
+function findCategory(
   categories: readonly Category[],
   preferredId: string,
   type: 'income' | 'expense',
@@ -151,7 +149,6 @@ export function TransactionsTab({
   initialFilter,
   onAddTransaction,
   onAddBatchTransactions,
-  onSaveGrossRecap,
   onUpdateTransaction,
   onDeleteTransaction,
   onUpsertCategory,
@@ -159,114 +156,82 @@ export function TransactionsTab({
   const formRef = useRef<HTMLFormElement>(null);
   const amountInputRef = useRef<HTMLInputElement>(null);
 
-  // Default view: Input Manual (tab 1) | Rekap Harian (tab 2)
-  const [entryMode, setEntryMode] = useState<'manual' | 'recap'>('manual');
-  const [recapIncomeMode, setRecapIncomeMode] = useState<'net' | 'gross'>('net');
-  const [grossStep, setGrossStep] = useState<'income' | 'expense'>('income');
+  // 2 clear modes only: Catat Cepat (default) | Tutup Hari (night recap)
+  const [mode, setMode] = useState<'quick' | 'close-day'>('quick');
 
-  // Shared Recap metadata
-  const [recapDate, setRecapDate] = useState(today);
-  const [recapDayStatus, setRecapDayStatus] = useState<DayStatus>('Narik');
-  const [recapNote, setRecapNote] = useState('');
-  const [recapError, setRecapError] = useState('');
-
-  // Mode Pendapatan Bersih (super simpel, tanpa pengeluaran)
-  const [recapAmount, setRecapAmount] = useState(0);
-  const [recapWalletId, setRecapWalletId] = useState(() =>
-    findWalletOrFallback(wallets, PRIMARY_VAULT_WALLET_ID),
-  );
-
-  // Mode Pendapatan Kotor (2-Step: 1. Pemasukan & Edit Saldo Dompet -> 2. Pengeluaran per Dompet)
-  const [grossIncomeCategoryId, setGrossIncomeCategoryId] = useState(() =>
-    findCategoryOrFallback(categories, 'cat-shopee', 'income'),
-  );
-  const [grossBaseOverrides, setGrossBaseOverrides] = useState<Record<string, number>>({});
-  const [grossIncomeByWallet, setGrossIncomeByWallet] = useState<Record<string, number>>({});
-  const [grossExpenses, setGrossExpenses] = useState<
-    { rowId: string; categoryId: string; walletId: string; amount: number; note: string }[]
-  >([]);
-
+  // --- Mode 1: Catat Cepat ---
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [txType, setTxType] = useState<TransactionType>('expense');
   const [amount, setAmount] = useState(0);
   const [date, setDate] = useState(today);
   const [time, setTime] = useState(() => getCurrentTimeHHMM());
-  const [walletId, setWalletId] = useState(() => findWalletOrFallback(wallets, 'cash'));
+  const [showDateTime, setShowDateTime] = useState(false);
+  const [walletId, setWalletId] = useState(() => findWallet(wallets, 'cash'));
   const [toWalletId, setToWalletId] = useState(() =>
-    findOtherWallet(wallets, findWalletOrFallback(wallets, 'cash')),
+    findOtherWallet(wallets, findWallet(wallets, 'cash')),
   );
   const [categoryId, setCategoryId] = useState(() =>
-    findCategoryOrFallback(categories, 'cat-operational', 'expense'),
+    findCategory(categories, 'cat-operational', 'expense'),
   );
   const [note, setNote] = useState('');
   const [dayStatus, setDayStatus] = useState<DayStatus | ''>('');
-  const [affectsWallet, setAffectsWallet] = useState(false);
+  const [affectsWallet, setAffectsWallet] = useState(true);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
+
+  // --- Mode 2: Tutup Hari ---
+  const [closeAmount, setCloseAmount] = useState(0);
+  const [closeDate, setCloseDate] = useState(today);
+  const [closeWalletId, setCloseWalletId] = useState(() =>
+    findWallet(wallets, PRIMARY_VAULT_WALLET_ID),
+  );
+  const [closeNote, setCloseNote] = useState('');
+  const [showCloseExpenses, setShowCloseExpenses] = useState(false);
+  const [closeExpensesDeductWallet, setCloseExpensesDeductWallet] = useState(false);
+  const [closeExpenses, setCloseExpenses] = useState<
+    { rowId: string; categoryId: string; walletId: string; amount: number }[]
+  >([]);
+  const [closeError, setCloseError] = useState('');
+
   const [savedFeedback, setSavedFeedback] = useState('');
 
-  // Category bottom-sheet modal
+  // Category modal
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
-  // History filters & delete confirmation
+  // History filters
   const [filter, setFilter] = useState<TransactionFilter>(() => ({
     ...DEFAULT_TRANSACTION_FILTER,
     ...(initialFilter ?? {}),
   }));
-  const [showDateRange, setShowDateRange] = useState(
+  const [showFilters, setShowFilters] = useState(
     Boolean(initialFilter?.dateFrom || initialFilter?.dateTo),
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const categoryById = useMemo(
-    () => new Map(categories.map((c) => [c.id, c])),
-    [categories],
-  );
-  const walletById = useMemo(
-    () => new Map(wallets.map((w) => [w.id, w])),
-    [wallets],
-  );
+  const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const walletById = useMemo(() => new Map(wallets.map((w) => [w.id, w])), [wallets]);
 
   const visibleCategories = useMemo(
-    () =>
-      txType === 'transfer'
-        ? []
-        : categories.filter((c) => c.type === txType),
+    () => (txType === 'transfer' ? [] : categories.filter((c) => c.type === txType)),
     [categories, txType],
   );
-
-  const incomeCategories = useMemo(
-    () => categories.filter((c) => c.type === 'income'),
-    [categories],
-  );
-
   const expenseCategories = useMemo(
     () => categories.filter((c) => c.type === 'expense'),
     [categories],
   );
 
-  const totalGrossIncome = useMemo(
-    () => wallets.reduce((sum, w) => sum + (grossIncomeByWallet[w.id] ?? 0), 0),
-    [wallets, grossIncomeByWallet],
-  );
-
-  const totalGrossExpense = useMemo(
-    () => grossExpenses.reduce((sum, item) => sum + item.amount, 0),
-    [grossExpenses],
-  );
-
-  const todayTargetInfo = useMemo(
+  const todayTarget = useMemo(
     () => resolveDailyTargetForDate(today, settings),
     [today, settings],
   );
 
-  const recapDateTargetInfo = useMemo(
-    () => resolveDailyTargetForDate(recapDate || today, settings),
-    [recapDate, today, settings],
+  const closeDateTarget = useMemo(
+    () => resolveDailyTargetForDate(closeDate || today, settings),
+    [closeDate, today, settings],
   );
 
-  const todayNetFlow = useMemo(() => {
+  const todayNet = useMemo(() => {
     let inc = 0;
     let exp = 0;
     for (const tx of transactions) {
@@ -278,47 +243,18 @@ export function TransactionsTab({
     return inc - exp;
   }, [transactions, today]);
 
-  const hasGrossBalanceEdits = useMemo(
-    () =>
-      wallets.some(
-        (w) => grossBaseOverrides[w.id] !== undefined && grossBaseOverrides[w.id] !== w.balance,
-      ),
-    [wallets, grossBaseOverrides],
-  );
-
-  const grossProjectedWallets = useMemo(() => {
-    const expByWallet = new Map<string, number>();
-    for (const item of grossExpenses) {
-      if (item.amount > 0) {
-        expByWallet.set(item.walletId, (expByWallet.get(item.walletId) ?? 0) + item.amount);
-      }
-    }
-    return wallets.map((w) => {
-      const base = grossBaseOverrides[w.id] ?? w.balance;
-      const inc = grossIncomeByWallet[w.id] ?? 0;
-      const exp = expByWallet.get(w.id) ?? 0;
-      const finalBalance = Math.max(0, base + inc - exp);
-      const touched = base !== w.balance || inc > 0 || exp > 0;
-      return { wallet: w, base, inc, exp, finalBalance, touched };
-    });
-  }, [wallets, grossBaseOverrides, grossIncomeByWallet, grossExpenses]);
-
-  const selectedCategory = categoryById.get(categoryId) ?? null;
-
-  // Guard against stale walletId/toWalletId if a wallet was deleted dynamically
-  const effectiveWalletId = walletById.has(walletId)
+  const effectiveWalletId = wallets.some((w) => w.id === walletId)
     ? walletId
     : (wallets[0]?.id ?? '');
   const effectiveToWalletId =
-    toWalletId && toWalletId !== effectiveWalletId && walletById.has(toWalletId)
+    wallets.some((w) => w.id === toWalletId) && toWalletId !== effectiveWalletId
       ? toWalletId
       : findOtherWallet(wallets, effectiveWalletId);
+  const effectiveCloseWalletId = wallets.some((w) => w.id === closeWalletId)
+    ? closeWalletId
+    : findWallet(wallets, PRIMARY_VAULT_WALLET_ID);
 
-  const effectiveRecapWalletId = walletById.has(recapWalletId)
-    ? recapWalletId
-    : findWalletOrFallback(wallets, PRIMARY_VAULT_WALLET_ID);
-
-  const effectiveAffectsWallet = txType === 'transfer' ? true : affectsWallet;
+  const selectedCategory = categoryById.get(categoryId) ?? null;
 
   const clampCheck = useMemo(
     () =>
@@ -328,327 +264,28 @@ export function TransactionsTab({
           type: txType,
           amount,
           walletId: effectiveWalletId,
-          affectsWallet: effectiveAffectsWallet,
+          affectsWallet: txType === 'transfer' ? true : affectsWallet,
         },
         editingTx,
       ),
-    [wallets, txType, amount, effectiveWalletId, effectiveAffectsWallet, editingTx],
+    [wallets, txType, effectiveWalletId, amount, editingTx, affectsWallet],
   );
-
-  function defaultAffectsWalletFor(type: TransactionType, targetWalletId: string): boolean {
-    if (type === 'transfer') return true;
-    // Bank Jago is integrated for income; Bank Jago expense requires explicit emergency opt-in;
-    // non-Jago wallets default to record-only (managed via Update Saldo Riil).
-    return type === 'income' && isPrimaryVaultWallet(targetWalletId);
-  }
-
-  function switchType(nextType: TransactionType) {
-    setTxType(nextType);
-    setActivePresetId(null);
-    setFormError('');
-    setAffectsWallet(defaultAffectsWalletFor(nextType, effectiveWalletId));
-    if (nextType === 'transfer') {
-      const nextDest =
-        effectiveToWalletId && effectiveToWalletId !== effectiveWalletId
-          ? effectiveToWalletId
-          : findOtherWallet(wallets, effectiveWalletId);
-      setToWalletId(nextDest);
-      setDayStatus('');
-    } else {
-      const validCurrent = categories.some(
-        (c) => c.id === categoryId && c.type === nextType,
-      );
-      if (!validCurrent) {
-        const preferred = nextType === 'income' ? 'cat-shopee' : 'cat-operational';
-        setCategoryId(findCategoryOrFallback(categories, preferred, nextType));
-      }
-      if (nextType === 'expense') {
-        setDayStatus('');
-      }
-    }
-  }
-
-  function applyPreset(preset: QuickPreset) {
-    setEntryMode('manual');
-    setEditingTx(null);
-    setActivePresetId(preset.id);
-    setTxType(preset.type);
-    setCategoryId(
-      findCategoryOrFallback(categories, preset.preferredCategoryId, preset.type),
-    );
-    const nextWallet = findWalletOrFallback(
-      wallets,
-      preset.type === 'income' ? PRIMARY_VAULT_WALLET_ID : preset.preferredWalletId,
-    );
-    setWalletId(nextWallet);
-    setAffectsWallet(defaultAffectsWalletFor(preset.type, nextWallet));
-    setDate(today);
-    setTime(getCurrentTimeHHMM());
-    setNote(preset.note);
-    setDayStatus(preset.dayStatus ?? '');
-    setFormError('');
-    setSavedFeedback('');
-    requestAnimationFrame(() => amountInputRef.current?.focus());
-  }
-
-  function handleAddGrossExpense(preferredCategoryId?: string) {
-    const catId =
-      preferredCategoryId ??
-      findCategoryOrFallback(categories, 'cat-operational', 'expense');
-    const defaultWallet = findWalletOrFallback(wallets, 'cash');
-    setGrossExpenses((prev) => [
-      ...prev,
-      {
-        rowId: makeTransactionId(),
-        categoryId: catId,
-        walletId: defaultWallet,
-        amount: 0,
-        note: '',
-      },
-    ]);
-    setRecapError('');
-  }
-
-  function handleUpdateGrossExpense(
-    rowId: string,
-    patch: Partial<{ categoryId: string; walletId: string; amount: number; note: string }>,
-  ) {
-    setGrossExpenses((prev) =>
-      prev.map((item) => (item.rowId === rowId ? { ...item, ...patch } : item)),
-    );
-    setRecapError('');
-  }
-
-  function handleRemoveGrossExpense(rowId: string) {
-    setGrossExpenses((prev) => prev.filter((item) => item.rowId !== rowId));
-  }
-
-  function handleNetRecapSubmit(e: FormEvent) {
-    e.preventDefault();
-    setRecapError('');
-    if (recapAmount <= 0) {
-      setRecapError('Isi nominal dana bersih terlebih dahulu.');
-      return;
-    }
-    if (!recapDate) {
-      setRecapError('Tanggal wajib diisi.');
-      return;
-    }
-
-    const nowTime = getCurrentTimeHHMM();
-    const targetIsJago = isPrimaryVaultWallet(effectiveRecapWalletId);
-    const cleanNote = recapNote.trim();
-
-    onAddBatchTransactions([
-      {
-        id: makeTransactionId(),
-        type: 'income',
-        amount: recapAmount,
-        date: recapDate,
-        time: nowTime,
-        categoryId: findCategoryOrFallback(categories, 'cat-shopee', 'income'),
-        walletId: effectiveRecapWalletId,
-        note: cleanNote || 'Rekap bersih harian',
-        dayStatus: recapDayStatus,
-        affectsWallet: targetIsJago,
-      },
-    ]);
-
-    const targetName = walletById.get(effectiveRecapWalletId)?.name ?? 'Dompet';
-    setSavedFeedback(
-      targetIsJago
-        ? `Pendapatan bersih tersimpan · ${targetName} +${formatRupiah(recapAmount)}`
-        : `Pendapatan bersih tercatat (${formatRupiah(recapAmount)})`,
-    );
-    setRecapAmount(0);
-    setRecapNote('');
-  }
-
-  function commitGrossRecap(includeExpenses: boolean) {
-    setRecapError('');
-    const filledExpenses = includeExpenses
-      ? grossExpenses.filter((item) => item.amount > 0)
-      : [];
-
-    if (totalGrossIncome <= 0 && filledExpenses.length === 0 && !hasGrossBalanceEdits) {
-      setRecapError('Ubah saldo dompet, isi pemasukan, atau tambah pengeluaran terlebih dahulu.');
-      return;
-    }
-    if (!recapDate) {
-      setRecapError('Tanggal wajib diisi.');
-      return;
-    }
-
-    const nowTime = getCurrentTimeHHMM();
-    const cleanNote = recapNote.trim();
-    const batch: Transaction[] = [];
-
-    for (const w of wallets) {
-      const inc = grossIncomeByWallet[w.id] ?? 0;
-      if (inc <= 0) continue;
-      batch.push({
-        id: makeTransactionId(),
-        type: 'income',
-        amount: inc,
-        date: recapDate,
-        time: nowTime,
-        categoryId: grossIncomeCategoryId || findCategoryOrFallback(categories, 'cat-shopee', 'income'),
-        walletId: w.id,
-        note: cleanNote || 'Rekap kotor harian',
-        dayStatus: recapDayStatus,
-        affectsWallet: true,
-      });
-    }
-
-    for (const item of filledExpenses) {
-      const catName = categoryById.get(item.categoryId)?.name ?? 'Pengeluaran';
-      const itemNote =
-        item.note.trim() || (cleanNote ? `${catName} · ${cleanNote}` : catName);
-      batch.push({
-        id: makeTransactionId(),
-        type: 'expense',
-        amount: item.amount,
-        date: recapDate,
-        time: nowTime,
-        categoryId: item.categoryId,
-        walletId: item.walletId,
-        note: itemNote,
-        affectsWallet: true,
-      });
-    }
-
-    onSaveGrossRecap({
-      baseWalletBalances: grossBaseOverrides,
-      newTransactions: batch,
-    });
-
-    const netResult = totalGrossIncome - filledExpenses.reduce((s, x) => s + x.amount, 0);
-    setSavedFeedback(
-      batch.length > 0
-        ? `Rekap kotor tersimpan (${batch.length} catatan · bersih ${formatRupiah(netResult)})`
-        : 'Saldo dompet diperbarui.',
-    );
-    setGrossBaseOverrides({});
-    setGrossIncomeByWallet({});
-    setGrossExpenses([]);
-    setGrossStep('income');
-    setRecapNote('');
-  }
-
-  function resetFormForNextEntry() {
-    setEditingTx(null);
-    setAmount(0);
-    setTime(getCurrentTimeHHMM());
-    setNote('');
-    setActivePresetId(null);
-    setFormError('');
-  }
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setFormError('');
-
-    if (amount <= 0) {
-      setFormError('Nominal transaksi harus lebih dari Rp0.');
-      return;
-    }
-    if (!date) {
-      setFormError('Tanggal wajib diisi.');
-      return;
-    }
-    const cleanTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
-      ? time
-      : getCurrentTimeHHMM();
-
-    if (txType === 'transfer') {
-      if (wallets.length < 2 || !effectiveToWalletId || effectiveToWalletId === effectiveWalletId) {
-        setFormError('Pilih dompet tujuan yang berbeda (minimal 2 dompet tersedia).');
-        return;
-      }
-    } else if (!categoryId) {
-      setFormError('Pilih kategori transaksi terlebih dahulu.');
-      return;
-    }
-
-    const nextTx: Transaction = {
-      id: editingTx?.id ?? makeTransactionId(),
-      type: txType,
-      amount,
-      date,
-      time: cleanTime,
-      categoryId: txType === 'transfer' ? '' : categoryId,
-      walletId: effectiveWalletId,
-      note: note.trim(),
-      affectsWallet: effectiveAffectsWallet,
-    };
-
-    if (txType === 'transfer') {
-      nextTx.toWalletId = effectiveToWalletId;
-    } else if (txType === 'income' && dayStatus) {
-      nextTx.dayStatus = dayStatus;
-    }
-    if (editingTx?.targetId) {
-      nextTx.targetId = editingTx.targetId;
-    }
-
-    if (editingTx) {
-      onUpdateTransaction(editingTx.id, nextTx);
-      setSavedFeedback(`Transaksi diperbarui (${formatRupiah(amount)})`);
-    } else {
-      onAddTransaction(nextTx);
-      setSavedFeedback(`Transaksi tersimpan (${formatRupiah(amount)})`);
-    }
-
-    resetFormForNextEntry();
-  }
-
-  function handleEditTx(tx: Transaction) {
-    setEntryMode('manual');
-    setEditingTx(tx);
-    setActivePresetId(null);
-    setTxType(tx.type);
-    setAmount(tx.amount);
-    setDate(tx.date);
-    setTime(tx.time);
-    setWalletId(tx.walletId);
-    setToWalletId(tx.toWalletId ?? findOtherWallet(wallets, tx.walletId));
-    setCategoryId(tx.categoryId);
-    setNote(tx.note);
-    setDayStatus(tx.dayStatus ?? '');
-    setAffectsWallet(tx.affectsWallet !== false);
-    setFormError('');
-    setSavedFeedback('');
-    requestAnimationFrame(() =>
-      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-    );
-  }
-
-  function handleDeleteTx(txId: string) {
-    onDeleteTransaction(txId);
-    setConfirmDeleteId(null);
-    if (editingTx?.id === txId) {
-      resetFormForNextEntry();
-    }
-  }
 
   const availableMonths = useMemo(
     () => getTransactionAvailableMonths(transactions, today),
     [transactions, today],
   );
-
-  const filteredList = useMemo(
+  const filteredTransactions = useMemo(
     () => filterTransactions(transactions, filter, categories, wallets),
     [transactions, filter, categories, wallets],
   );
-
-  const groupedByDate = useMemo(
-    () => groupTransactionsByDate(filteredList),
-    [filteredList],
-  );
-
   const filteredTotals = useMemo(
-    () => summarizeFilteredTransactions(filteredList),
-    [filteredList],
+    () => summarizeFilteredTransactions(filteredTransactions),
+    [filteredTransactions],
+  );
+  const groupedByDate = useMemo(
+    () => groupTransactionsByDate(filteredTransactions),
+    [filteredTransactions],
   );
 
   const hasActiveFilter =
@@ -660,831 +297,371 @@ export function TransactionsTab({
     filter.dateTo !== '' ||
     filter.query.trim() !== '';
 
-  return (
-    <div className="space-y-5">
-      {/* Page Title */}
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-          Transaksi
-        </h1>
-        <span className="tabular-nums text-xs text-stone-500 dark:text-stone-400">
-          {transactions.length} catatan
-        </span>
-      </div>
+  function defaultSyncFor(nextType: TransactionType, nextWalletId: string): boolean {
+    if (nextType === 'transfer') return true;
+    // Protect Bank Jago from accidental expense deduction unless explicitly toggled on
+    if (nextType === 'expense' && isPrimaryVaultWallet(nextWalletId)) return false;
+    return true;
+  }
 
-      {/* Mini-Bar Target Hari Ini (Langsung terlihat saat input tanpa pindah tab) */}
-      <div className="rounded-2xl border border-[#F97316]/30 bg-white px-3.5 py-2.5 shadow-2xs dark:border-stone-800 dark:bg-[#1F1B18]">
-        {todayTargetInfo.isOffDay ? (
+  function switchType(nextType: TransactionType) {
+    setTxType(nextType);
+    setActivePresetId(null);
+    setFormError('');
+    setSavedFeedback('');
+    if (nextType === 'income') {
+      const nextW = findWallet(wallets, PRIMARY_VAULT_WALLET_ID);
+      setWalletId(nextW);
+      setCategoryId(findCategory(categories, 'cat-shopee', 'income'));
+      if (!editingTx) setAffectsWallet(defaultSyncFor('income', nextW));
+    } else if (nextType === 'expense') {
+      const nextW = findWallet(wallets, 'cash');
+      setWalletId(nextW);
+      setCategoryId(findCategory(categories, 'cat-operational', 'expense'));
+      setDayStatus('');
+      if (!editingTx) setAffectsWallet(defaultSyncFor('expense', nextW));
+    } else {
+      const fromW = findWallet(wallets, 'cash');
+      setWalletId(fromW);
+      setToWalletId(findWallet(wallets, PRIMARY_VAULT_WALLET_ID) === fromW ? findOtherWallet(wallets, fromW) : findWallet(wallets, PRIMARY_VAULT_WALLET_ID));
+      setDayStatus('');
+      setAffectsWallet(true);
+    }
+  }
+
+  function applyPreset(preset: QuickPreset) {
+    setEditingTx(null);
+    setActivePresetId(preset.id);
+    setTxType(preset.type);
+    const nextW = findWallet(wallets, preset.walletId);
+    setWalletId(nextW);
+    setCategoryId(findCategory(categories, preset.categoryId, preset.type));
+    setNote(preset.note);
+    setDayStatus(preset.dayStatus ?? '');
+    setAffectsWallet(defaultSyncFor(preset.type, nextW));
+    setDate(today);
+    setTime(getCurrentTimeHHMM());
+    setFormError('');
+    setSavedFeedback('');
+    amountInputRef.current?.focus();
+  }
+
+  function resetQuickForm() {
+    setEditingTx(null);
+    setAmount(0);
+    setTime(getCurrentTimeHHMM());
+    setNote('');
+    setActivePresetId(null);
+    setFormError('');
+  }
+
+  function handleEditTx(tx: Transaction) {
+    setMode('quick');
+    setEditingTx(tx);
+    setTxType(tx.type);
+    setAmount(tx.amount);
+    setDate(tx.date);
+    setTime(tx.time);
+    setShowDateTime(true);
+    setWalletId(tx.walletId);
+    setToWalletId(tx.toWalletId ?? findOtherWallet(wallets, tx.walletId));
+    setCategoryId(tx.categoryId);
+    setNote(tx.note);
+    setDayStatus(tx.dayStatus ?? '');
+    setAffectsWallet(tx.affectsWallet !== false);
+    setActivePresetId(null);
+    setFormError('');
+    setSavedFeedback('');
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function handleQuickSubmit(e: FormEvent) {
+    e.preventDefault();
+    setFormError('');
+    setSavedFeedback('');
+
+    if (amount <= 0) {
+      setFormError('Isi nominal lebih dari Rp0.');
+      return;
+    }
+    if (txType === 'transfer') {
+      if (!effectiveToWalletId || effectiveToWalletId === effectiveWalletId) {
+        setFormError('Pilih dompet tujuan yang berbeda.');
+        return;
+      }
+    } else if (!categoryId) {
+      setFormError('Pilih kategori.');
+      return;
+    }
+
+    const nextTx: Transaction = {
+      id: editingTx ? editingTx.id : makeId('tx'),
+      type: txType,
+      amount,
+      date: date || today,
+      time: time || getCurrentTimeHHMM(),
+      categoryId: txType === 'transfer' ? '' : categoryId,
+      walletId: effectiveWalletId,
+      note: note.trim(),
+      affectsWallet: txType === 'transfer' ? true : affectsWallet,
+    };
+
+    if (txType === 'transfer') {
+      nextTx.toWalletId = effectiveToWalletId;
+    } else if (txType === 'income' && dayStatus) {
+      nextTx.dayStatus = dayStatus;
+    }
+
+    if (editingTx) {
+      onUpdateTransaction(editingTx.id, nextTx);
+      setSavedFeedback('Transaksi diperbarui');
+    } else {
+      onAddTransaction(nextTx);
+      setSavedFeedback(
+        `${txType === 'income' ? '+' : txType === 'expense' ? '-' : ''}${formatRupiah(amount)} tersimpan`,
+      );
+    }
+    resetQuickForm();
+  }
+
+  function handleAddCloseExpenseRow() {
+    setShowCloseExpenses(true);
+    setCloseExpenses((prev) => [
+      ...prev,
+      {
+        rowId: makeId('exp'),
+        categoryId: findCategory(categories, 'cat-operational', 'expense'),
+        walletId: findWallet(wallets, 'cash'),
+        amount: 0,
+      },
+    ]);
+  }
+
+  function handleCloseDaySubmit(e: FormEvent) {
+    e.preventDefault();
+    setCloseError('');
+    setSavedFeedback('');
+
+    const validExpenses = showCloseExpenses
+      ? closeExpenses.filter((item) => item.amount > 0)
+      : [];
+
+    if (closeAmount <= 0 && validExpenses.length === 0) {
+      setCloseError('Isi nominal bersih hari ini terlebih dahulu.');
+      return;
+    }
+
+    const nowTime = getCurrentTimeHHMM();
+    const cleanNote = closeNote.trim();
+    const targetDayStatus: DayStatus = closeDateTarget.isOffDay ? 'Bonus Narik Minggu' : 'Narik';
+    const batch: Transaction[] = [];
+
+    if (closeAmount > 0) {
+      batch.push({
+        id: makeId('tx'),
+        type: 'income',
+        amount: closeAmount,
+        date: closeDate || today,
+        time: nowTime,
+        categoryId: findCategory(categories, 'cat-shopee', 'income'),
+        walletId: effectiveCloseWalletId,
+        note: cleanNote || 'Tutup hari',
+        dayStatus: targetDayStatus,
+        affectsWallet: true,
+      });
+    }
+
+    for (const row of validExpenses) {
+      const catName = categoryById.get(row.categoryId)?.name ?? 'Pengeluaran';
+      batch.push({
+        id: makeId('tx'),
+        type: 'expense',
+        amount: row.amount,
+        date: closeDate || today,
+        time: nowTime,
+        categoryId: row.categoryId,
+        walletId: row.walletId,
+        note: cleanNote ? `${catName} · ${cleanNote}` : catName,
+        affectsWallet: closeExpensesDeductWallet,
+      });
+    }
+
+    onAddBatchTransactions(batch);
+    const wName = walletById.get(effectiveCloseWalletId)?.name ?? 'Dompet';
+    setSavedFeedback(
+      closeAmount > 0
+        ? `Tutup hari tersimpan · ${wName} +${formatRupiah(closeAmount)}`
+        : `${validExpenses.length} pengeluaran tersimpan`,
+    );
+    setCloseAmount(0);
+    setCloseNote('');
+    setCloseExpenses([]);
+    setShowCloseExpenses(false);
+  }
+
+  const todayTargetRemaining = Math.max(0, todayTarget.targetAmount - todayNet);
+  const todayTargetPct =
+    !todayTarget.isOffDay && todayTarget.targetAmount > 0
+      ? Math.min(100, Math.max(0, Math.round((todayNet / todayTarget.targetAmount) * 100)))
+      : 100;
+
+  return (
+    <div className="space-y-4">
+      {/* Mini-Bar Target Hari Ini */}
+      <div className="rounded-2xl border border-[#F97316]/35 bg-white px-3.5 py-2.5 shadow-2xs dark:border-stone-800 dark:bg-[#1F1B18]">
+        {todayTarget.isOffDay ? (
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-stone-600 dark:text-stone-300">
-              <span className="shrink-0 rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
-                {todayTargetInfo.isHiatus ? 'Hiatus' : 'Libur Rutin'}
-              </span>
-              <span className="truncate">
-                {todayTargetInfo.hiatusLabel || 'Bebas Target Harian'}
-              </span>
+            <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
+              {todayTarget.isHiatus ? todayTarget.hiatusLabel || 'Hiatus' : 'Libur Rutin'}
             </span>
-            <span
-              className={`tabular-nums shrink-0 font-semibold ${
-                todayNetFlow > 0
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-stone-500 dark:text-stone-400'
-              }`}
-            >
-              {todayNetFlow > 0 ? `Bonus +${formatRupiah(todayNetFlow)} ✓` : 'Hari Libur'}
+            <span className="tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+              {todayNet > 0 ? `Bonus +${formatRupiah(todayNet)} ✓` : 'Bebas Target'}
             </span>
           </div>
         ) : (
-          (() => {
-            const targetAmt = todayTargetInfo.targetAmount;
-            const remaining = Math.max(0, targetAmt - todayNetFlow);
-            const pct =
-              targetAmt > 0
-                ? Math.min(100, Math.max(0, Math.round((todayNetFlow / targetAmt) * 100)))
-                : 0;
-            return (
-              <div>
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="flex min-w-0 items-center gap-1.5 text-stone-600 dark:text-stone-300">
-                    {todayTargetInfo.phaseLabel && (
-                      <span className="shrink-0 rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
-                        {todayTargetInfo.phaseLabel}
-                      </span>
-                    )}
-                    <span className="tabular-nums truncate font-semibold text-[#1C1917] dark:text-stone-100">
-                      {formatRupiah(todayNetFlow)}{' '}
-                      <span className="font-normal text-stone-500 dark:text-stone-400">
-                        / {formatRupiah(targetAmt)}
-                      </span>
-                    </span>
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="flex min-w-0 items-center gap-1.5">
+                {todayTarget.phaseLabel && (
+                  <span className="shrink-0 rounded bg-[#C2410C] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {todayTarget.phaseLabel.split(' ')[0]} {todayTarget.phaseLabel.split(' ')[1] ?? ''}
                   </span>
-                  <span
-                    className={`tabular-nums shrink-0 font-semibold ${
-                      remaining === 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-[#C2410C] dark:text-[#FB923C]'
-                    }`}
-                  >
-                    {remaining === 0 ? 'Tercapai ✓' : `Kurang ${formatRupiah(remaining)}`}
+                )}
+                <span className="tabular-nums truncate font-bold text-[#1C1917] dark:text-stone-100">
+                  {formatRupiah(todayNet)}{' '}
+                  <span className="font-normal text-stone-400">
+                    / {formatRupiah(todayTarget.targetAmount)}
                   </span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#FB923C] to-[#C2410C] transition-[width] duration-300"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })()
+                </span>
+              </span>
+              <span
+                className={`tabular-nums shrink-0 font-bold ${
+                  todayTargetRemaining === 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-[#C2410C] dark:text-[#FB923C]'
+                }`}
+              >
+                {todayTargetRemaining === 0 ? 'Tercapai ✓' : `-${formatRupiah(todayTargetRemaining)}`}
+              </span>
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-orange-100 dark:bg-stone-800">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#FB923C] to-[#C2410C] transition-[width] duration-300"
+                style={{ width: `${todayTargetPct}%` }}
+              />
+            </div>
+          </div>
         )}
       </div>
 
-      {/* Entry Mode Switcher: Input Manual (Default) vs Rekap Harian */}
+      {/* 2 Mode Switcher: Catat Cepat vs Tutup Hari */}
       <div
         role="tablist"
-        aria-label="Mode pencatatan transaksi"
+        aria-label="Mode pencatatan"
         className="grid grid-cols-2 gap-1 rounded-2xl border border-stone-200/70 bg-white p-1 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
       >
         <button
           type="button"
           role="tab"
-          aria-selected={entryMode === 'manual'}
-          onClick={() => setEntryMode('manual')}
-          className={`rounded-xl py-2 text-xs font-semibold transition active:scale-[0.98] ${
-            entryMode === 'manual'
+          aria-selected={mode === 'quick'}
+          onClick={() => {
+            setMode('quick');
+            setSavedFeedback('');
+          }}
+          className={`rounded-xl py-2 text-xs font-bold transition active:scale-[0.98] ${
+            mode === 'quick'
               ? 'bg-[#C2410C] text-white shadow-xs'
-              : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+              : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
           }`}
         >
-          Input Manual
+          Catat Cepat
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected={entryMode === 'recap'}
+          aria-selected={mode === 'close-day'}
           onClick={() => {
-            setEntryMode('recap');
+            setMode('close-day');
             setEditingTx(null);
-            setRecapError('');
+            setSavedFeedback('');
           }}
-          className={`rounded-xl py-2 text-xs font-semibold transition active:scale-[0.98] ${
-            entryMode === 'recap'
+          className={`rounded-xl py-2 text-xs font-bold transition active:scale-[0.98] ${
+            mode === 'close-day'
               ? 'bg-[#C2410C] text-white shadow-xs'
-              : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
+              : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
           }`}
         >
-          Rekap Harian
+          Tutup Hari
         </button>
       </div>
 
-      {/* Mode 2: Rekap Harian (Bersih Simpel vs Kotor 2-Langkah Terintegrasi) */}
-      {entryMode === 'recap' && (
-        <section className="rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-              Rekap Harian
-            </h2>
-            <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-              {recapIncomeMode === 'net' ? 'Cepat & ringkas' : '2 langkah terintegrasi'}
-            </span>
-          </div>
-
-          {/* Pilihan Mode Bersih vs Kotor */}
-          <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-stone-200/70 bg-stone-50/80 p-1 dark:border-stone-800 dark:bg-[#161311]">
-            <button
-              type="button"
-              onClick={() => {
-                setRecapIncomeMode('net');
-                setRecapError('');
-              }}
-              className={`rounded-lg py-2 text-xs font-semibold transition ${
-                recapIncomeMode === 'net'
-                  ? 'bg-[#C2410C] text-white shadow-xs'
-                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
-              }`}
-            >
-              Pendapatan Bersih
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRecapIncomeMode('gross');
-                setGrossStep('income');
-                setRecapError('');
-              }}
-              className={`rounded-lg py-2 text-xs font-semibold transition ${
-                recapIncomeMode === 'gross'
-                  ? 'bg-[#C2410C] text-white shadow-xs'
-                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
-              }`}
-            >
-              Pendapatan Kotor
-            </button>
-          </div>
-
-          {/* Sub-Mode A: Pendapatan Bersih (Tanpa Pengeluaran — Super Simpel) */}
-          {recapDateTargetInfo.isOffDay && (
-            <p className="mt-3 rounded-xl border border-[#F97316]/30 bg-[#FFF7ED] px-3 py-2 text-[11px] font-medium text-[#9A3412] dark:border-orange-900/50 dark:bg-orange-950/30 dark:text-[#FDBA74]">
-              {recapDateTargetInfo.isHiatus
-                ? `Tanggal ini masuk jadwal ${recapDateTargetInfo.hiatusLabel || 'Hiatus'} — pemasukan tetap dihitung Bonus Libur.`
-                : 'Tanggal ini jadwal Libur Rutin — pemasukan yang dicatat otomatis jadi Bonus Libur & mempercepat target.'}
-            </p>
-          )}
-
-          {recapIncomeMode === 'net' && (
-            <form onSubmit={handleNetRecapSubmit} className="mt-3.5 space-y-3.5">
-              <p className="rounded-xl bg-stone-50/80 px-3 py-2 text-[11px] leading-relaxed text-stone-600 dark:bg-[#161311] dark:text-stone-300">
-                Masukkan uang bersih yang sudah siap disisihkan (default langsung masuk ke{' '}
-                <strong>Bank Jago</strong>).
-              </p>
-
-              <div>
-                <label
-                  htmlFor="recap-amount"
-                  className="block text-xs font-medium text-stone-500 dark:text-stone-400"
-                >
-                  Dana Bersih Disisihkan
-                </label>
-                <div className="relative mt-1">
-                  <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-semibold text-stone-400">
-                    Rp
-                  </span>
-                  <input
-                    id="recap-amount"
-                    type="text"
-                    inputMode="numeric"
-                    value={formatInputRupiah(recapAmount)}
-                    onChange={(e) => {
-                      setRecapAmount(parseRupiahInput(e.target.value));
-                      setRecapError('');
-                    }}
-                    placeholder="0"
-                    className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-3 pr-4 pl-11 text-2xl font-bold text-emerald-600 placeholder:text-stone-400/70 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-emerald-400"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="min-w-0">
-                  <label
-                    htmlFor="recap-date"
-                    className="block text-xs font-medium text-stone-500 dark:text-stone-400"
-                  >
-                    Tanggal
-                  </label>
-                  <input
-                    id="recap-date"
-                    type="date"
-                    value={recapDate}
-                    onChange={(e) => setRecapDate(e.target.value)}
-                    className="tabular-nums mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label
-                    htmlFor="recap-status"
-                    className="block text-xs font-medium text-stone-500 dark:text-stone-400"
-                  >
-                    Status Hari
-                  </label>
-                  <select
-                    id="recap-status"
-                    value={recapDayStatus}
-                    onChange={(e) => setRecapDayStatus(e.target.value as DayStatus)}
-                    className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                  >
-                    {DAY_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="recap-wallet"
-                  className="block text-xs font-medium text-stone-500 dark:text-stone-400"
-                >
-                  Masuk ke Dompet
-                </label>
-                <select
-                  id="recap-wallet"
-                  value={effectiveRecapWalletId}
-                  onChange={(e) => setRecapWalletId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-xs font-semibold text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                >
-                  {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} {isPrimaryVaultWallet(w.id) ? '(Brankas Target)' : '(Data)'} —{' '}
-                      {formatRupiah(w.balance)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <input
-                type="text"
-                value={recapNote}
-                onChange={(e) => setRecapNote(e.target.value)}
-                placeholder="Catatan singkat (opsional)"
-                className="w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-              />
-
-              {recapError && (
-                <p className="text-xs font-medium text-red-600 dark:text-red-400">{recapError}</p>
-              )}
-
+      {/* MODE 1: CATAT CEPAT (Default) */}
+      {mode === 'quick' && (
+        <form
+          ref={formRef}
+          onSubmit={handleQuickSubmit}
+          className="space-y-3.5 rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
+        >
+          {editingTx && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-[#C2410C] dark:text-[#FB923C]">Edit Transaksi</span>
               <button
-                type="submit"
-                className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
+                type="button"
+                onClick={resetQuickForm}
+                className="font-semibold text-stone-500 hover:text-[#1C1917] dark:text-stone-400"
               >
-                Simpan Pendapatan Bersih
+                Batal
               </button>
-
-              {savedFeedback && (
-                <p role="status" className="text-center text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                  ✓ {savedFeedback}
-                </p>
-              )}
-            </form>
-          )}
-
-          {/* Sub-Mode B: Pendapatan Kotor — 2 Langkah (1. Pemasukan & Dompet -> 2. Pengeluaran) */}
-          {recapIncomeMode === 'gross' && (
-            <div className="mt-3.5 space-y-3.5">
-              {/* Stepper Tombol A -> Tombol B */}
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setGrossStep('income')}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
-                    grossStep === 'income'
-                      ? 'border-[#F97316] bg-[#FFF7ED] text-[#C2410C] dark:border-[#FB923C] dark:bg-orange-950/40 dark:text-[#FB923C]'
-                      : 'border-stone-200/70 bg-stone-50/70 text-stone-500 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-400'
-                  }`}
-                >
-                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-[#C2410C] text-[10px] font-bold text-white">
-                    1
-                  </span>
-                  <span>Pemasukan</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGrossStep('expense')}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
-                    grossStep === 'expense'
-                      ? 'border-[#F97316] bg-[#FFF7ED] text-[#C2410C] dark:border-[#FB923C] dark:bg-orange-950/40 dark:text-[#FB923C]'
-                      : 'border-stone-200/70 bg-stone-50/70 text-stone-500 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-400'
-                  }`}
-                >
-                  <span
-                    className={`flex h-4.5 w-4.5 items-center justify-center rounded-full text-[10px] font-bold ${
-                      grossStep === 'expense' || grossExpenses.length > 0
-                        ? 'bg-[#C2410C] text-white'
-                        : 'bg-stone-300 text-stone-700 dark:bg-stone-700 dark:text-stone-200'
-                    }`}
-                  >
-                    2
-                  </span>
-                  <span>
-                    Pengeluaran{grossExpenses.length > 0 ? ` (${grossExpenses.length})` : ''}
-                  </span>
-                </button>
-              </div>
-
-              {/* LANGKAH 1: Pemasukan & Edit Saldo Semua Dompet Terdeteksi */}
-              {grossStep === 'income' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="min-w-0">
-                      <label
-                        htmlFor="gross-date"
-                        className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
-                      >
-                        Tanggal
-                      </label>
-                      <input
-                        id="gross-date"
-                        type="date"
-                        value={recapDate}
-                        onChange={(e) => setRecapDate(e.target.value)}
-                        className="tabular-nums mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <label
-                        htmlFor="gross-status"
-                        className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
-                      >
-                        Status Hari
-                      </label>
-                      <select
-                        id="gross-status"
-                        value={recapDayStatus}
-                        onChange={(e) => setRecapDayStatus(e.target.value as DayStatus)}
-                        className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                      >
-                        {DAY_STATUSES.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="gross-inc-cat"
-                      className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
-                    >
-                      Kategori Pemasukan
-                    </label>
-                    <select
-                      id="gross-inc-cat"
-                      value={grossIncomeCategoryId}
-                      onChange={(e) => setGrossIncomeCategoryId(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs font-semibold text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                    >
-                      {incomeCategories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Daftar Semua Dompet Terdeteksi: Saldo Saat Ini (bisa diubah) + Pemasukan Masuk */}
-                  <div className="space-y-2 rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 dark:border-stone-800 dark:bg-[#161311]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#1C1917] dark:text-stone-100">
-                        Dompet Terdeteksi ({wallets.length})
-                      </span>
-                      <span className="tabular-nums text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                        Masuk {formatRupiah(totalGrossIncome)}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                      Sesuaikan saldo saat ini jika perlu, lalu isi pemasukan yang masuk ke dompet
-                      mana saja.
-                    </p>
-
-                    <div className="space-y-2">
-                      {wallets.map((w) => {
-                        const baseVal = grossBaseOverrides[w.id] ?? w.balance;
-                        const incVal = grossIncomeByWallet[w.id] ?? 0;
-                        const isJago = isPrimaryVaultWallet(w.id);
-                        return (
-                          <div
-                            key={w.id}
-                            className={`rounded-xl border p-2.5 ${
-                              isJago
-                                ? 'border-[#F97316]/40 bg-[#FFF7ED]/50 dark:border-orange-900/60 dark:bg-orange-950/20'
-                                : 'border-stone-200/70 bg-white dark:border-stone-800 dark:bg-[#1F1B18]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-[#1C1917] dark:text-stone-100">
-                                {w.name}
-                              </span>
-                              {isJago && (
-                                <span className="rounded bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
-                                  Brankas Target
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="mt-2 grid grid-cols-2 gap-2">
-                              <div className="min-w-0">
-                                <label
-                                  htmlFor={`gross-base-${w.id}`}
-                                  className="block text-[10px] font-medium text-stone-500 dark:text-stone-400"
-                                >
-                                  Saldo Saat Ini
-                                </label>
-                                <div className="relative mt-0.5">
-                                  <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[10px] text-stone-400">
-                                    Rp
-                                  </span>
-                                  <input
-                                    id={`gross-base-${w.id}`}
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={formatInputRupiah(baseVal)}
-                                    onChange={(e) => {
-                                      const parsed = parseRupiahInput(e.target.value);
-                                      setGrossBaseOverrides((prev) => ({ ...prev, [w.id]: parsed }));
-                                      setRecapError('');
-                                    }}
-                                    className="tabular-nums w-full rounded-lg border border-stone-200/70 bg-stone-50/80 py-1.5 pr-2 pl-6 text-xs font-semibold text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-700 dark:bg-[#161311] dark:text-stone-100"
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="min-w-0">
-                                <label
-                                  htmlFor={`gross-inc-${w.id}`}
-                                  className="block text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
-                                >
-                                  + Pemasukan Masuk
-                                </label>
-                                <div className="relative mt-0.5">
-                                  <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[10px] text-emerald-500">
-                                    Rp
-                                  </span>
-                                  <input
-                                    id={`gross-inc-${w.id}`}
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={formatInputRupiah(incVal)}
-                                    onChange={(e) => {
-                                      const parsed = parseRupiahInput(e.target.value);
-                                      setGrossIncomeByWallet((prev) => ({ ...prev, [w.id]: parsed }));
-                                      setRecapError('');
-                                    }}
-                                    placeholder="0"
-                                    className="tabular-nums w-full rounded-lg border border-stone-200/70 bg-stone-50/80 py-1.5 pr-2 pl-6 text-xs font-bold text-emerald-700 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-700 dark:bg-[#161311] dark:text-emerald-400"
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {recapError && (
-                    <p className="text-xs font-medium text-red-600 dark:text-red-400">{recapError}</p>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => commitGrossRecap(false)}
-                      className="rounded-xl border border-stone-200/70 bg-stone-50/80 py-2.5 text-xs font-semibold text-[#1C1917] transition hover:border-stone-300 active:scale-[0.98] dark:border-stone-700 dark:bg-[#161311] dark:text-stone-200"
-                    >
-                      Simpan Pemasukan Saja
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRecapError('');
-                        setGrossStep('expense');
-                      }}
-                      className="rounded-xl bg-[#C2410C] py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
-                    >
-                      Lanjut Pengeluaran →
-                    </button>
-                  </div>
-
-                  {savedFeedback && (
-                    <p role="status" className="text-center text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                      ✓ {savedFeedback}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* LANGKAH 2: Pengeluaran & Pilihan Dompet Sumber */}
-              {grossStep === 'expense' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between rounded-xl bg-[#FFF7ED]/80 px-3 py-2 text-xs dark:bg-orange-950/35">
-                    <span className="text-stone-600 dark:text-stone-300">
-                      Pemasukan Langkah 1
-                    </span>
-                    <span className="tabular-nums font-bold text-[#C2410C] dark:text-[#FB923C]">
-                      +{formatRupiah(totalGrossIncome)}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2.5 rounded-xl border border-stone-200/70 bg-stone-50/70 p-3 dark:border-stone-800 dark:bg-[#161311]">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="block text-xs font-semibold text-[#1C1917] dark:text-stone-200">
-                          Pengeluaran Hari Ini (Opsional)
-                        </span>
-                        <span className="text-[10px] text-stone-500 dark:text-stone-400">
-                          Pilih kategori &amp; dompet sumber dana untuk tiap item
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleAddGrossExpense()}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200/70 bg-white px-2 py-1 text-[11px] font-semibold text-[#C2410C] transition hover:border-[#F97316]/50 active:scale-[0.98] dark:border-stone-700 dark:bg-[#1F1B18] dark:text-[#FB923C]"
-                      >
-                        <PlusIcon className="h-3 w-3" />
-                        Item
-                      </button>
-                    </div>
-
-                    {/* Quick 1-Tap Expense Category Pills */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {expenseCategories.map((cat) => (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => handleAddGrossExpense(cat.id)}
-                          className="inline-flex items-center gap-1 rounded-full border border-stone-200/70 bg-white px-2 py-0.5 text-[11px] font-medium text-stone-600 transition hover:border-[#F97316] hover:text-[#C2410C] active:scale-[0.97] dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-300"
-                        >
-                          <CategoryIcon name={cat.icon} className="h-3 w-3" />
-                          <span>+ {cat.name.split('/')[0].trim()}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {grossExpenses.length > 0 && (
-                      <div className="space-y-2 pt-0.5">
-                        {grossExpenses.map((row) => {
-                          const cat = categoryById.get(row.categoryId);
-                          const badgeClass = cat
-                            ? CATEGORY_COLOR_STYLES[cat.color].badge
-                            : CATEGORY_COLOR_STYLES.stone.badge;
-                          return (
-                            <div
-                              key={row.rowId}
-                              className="space-y-1.5 rounded-xl border border-stone-200/70 bg-white p-2.5 dark:border-stone-800 dark:bg-[#1F1B18]"
-                            >
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${badgeClass}`}
-                                >
-                                  <CategoryIcon name={cat?.icon ?? 'tag'} className="h-3.5 w-3.5" />
-                                </span>
-                                <select
-                                  aria-label="Pilih kategori pengeluaran"
-                                  value={row.categoryId}
-                                  onChange={(e) =>
-                                    handleUpdateGrossExpense(row.rowId, {
-                                      categoryId: e.target.value,
-                                    })
-                                  }
-                                  className="min-w-0 flex-1 rounded-lg border border-stone-200/70 bg-stone-50/80 px-2 py-1.5 text-xs font-medium text-[#1C1917] dark:border-stone-700 dark:bg-[#161311] dark:text-stone-100"
-                                >
-                                  {expenseCategories.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      {c.name}
-                                    </option>
-                                  ))}
-                                </select>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveGrossExpense(row.rowId)}
-                                  aria-label="Hapus item pengeluaran"
-                                  className="rounded-lg p-1 text-stone-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40"
-                                >
-                                  <TrashIcon className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-
-                              <div className="grid grid-cols-2 gap-2">
-                                <div className="relative">
-                                  <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-[11px] text-stone-400">
-                                    Rp
-                                  </span>
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    aria-label="Nominal pengeluaran"
-                                    value={formatInputRupiah(row.amount)}
-                                    onChange={(e) =>
-                                      handleUpdateGrossExpense(row.rowId, {
-                                        amount: parseRupiahInput(e.target.value),
-                                      })
-                                    }
-                                    placeholder="0"
-                                    className="tabular-nums w-full rounded-lg border border-stone-200/70 bg-stone-50/80 py-1.5 pr-2 pl-6 text-xs font-bold text-red-600 dark:border-stone-700 dark:bg-[#161311] dark:text-red-400"
-                                  />
-                                </div>
-
-                                <select
-                                  aria-label="Ambil dari dompet"
-                                  value={row.walletId}
-                                  onChange={(e) =>
-                                    handleUpdateGrossExpense(row.rowId, {
-                                      walletId: e.target.value,
-                                    })
-                                  }
-                                  className="w-full rounded-lg border border-stone-200/70 bg-stone-50/80 px-2 py-1.5 text-xs font-medium text-[#1C1917] dark:border-stone-700 dark:bg-[#161311] dark:text-stone-100"
-                                >
-                                  {wallets.map((w) => (
-                                    <option key={w.id} value={w.id}>
-                                      Dari {w.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <input
-                                type="text"
-                                value={row.note}
-                                onChange={(e) =>
-                                  handleUpdateGrossExpense(row.rowId, { note: e.target.value })
-                                }
-                                placeholder="Detail singkat (opsional)"
-                                className="w-full rounded-lg border border-stone-200/70 bg-stone-50/60 px-2.5 py-1 text-[11px] text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
-                              />
-                            </div>
-                          );
-                        })}
-
-                        <div className="flex items-center justify-between px-1 text-[11px]">
-                          <span className="text-stone-500 dark:text-stone-400">
-                            Total Pengeluaran ({grossExpenses.length} item)
-                          </span>
-                          <span className="tabular-nums font-bold text-red-600 dark:text-red-400">
-                            -{formatRupiah(totalGrossExpense)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <input
-                    type="text"
-                    value={recapNote}
-                    onChange={(e) => setRecapNote(e.target.value)}
-                    placeholder="Catatan umum hari ini (opsional)"
-                    className="w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                  />
-
-                  {/* Ringkasan Bersih & Dampak Dompet */}
-                  {(totalGrossIncome > 0 || totalGrossExpense > 0 || hasGrossBalanceEdits) && (
-                    <div className="space-y-1 rounded-xl bg-[#FFF7ED]/80 px-3 py-2.5 text-[11px] text-[#9A3412] dark:bg-orange-950/40 dark:text-orange-200">
-                      <p className="tabular-nums font-semibold">
-                        Masuk {formatRupiah(totalGrossIncome)} − Keluar{' '}
-                        {formatRupiah(totalGrossExpense)} = Bersih{' '}
-                        {formatRupiah(totalGrossIncome - totalGrossExpense)}
-                      </p>
-                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px]">
-                        {grossProjectedWallets
-                          .filter((item) => item.touched)
-                          .map((item) => (
-                            <span key={item.wallet.id} className="tabular-nums">
-                              {item.wallet.name}: <strong>{formatRupiah(item.finalBalance)}</strong>
-                            </span>
-                          ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {recapError && (
-                    <p className="text-xs font-medium text-red-600 dark:text-red-400">{recapError}</p>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setGrossStep('income')}
-                      className="rounded-xl border border-stone-200/70 bg-stone-50/80 py-2.5 text-xs font-semibold text-[#1C1917] transition hover:border-stone-300 active:scale-[0.98] dark:border-stone-700 dark:bg-[#161311] dark:text-stone-200"
-                    >
-                      ← Kembali
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => commitGrossRecap(true)}
-                      className="rounded-xl bg-[#C2410C] py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
-                    >
-                      Simpan Rekap Lengkap
-                    </button>
-                  </div>
-
-                  {savedFeedback && (
-                    <p role="status" className="text-center text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                      ✓ {savedFeedback}
-                    </p>
-                  )}
-                </div>
-              )}
             </div>
           )}
-        </section>
-      )}
 
-      {/* Mode 2: Quick Presets + Manual Form */}
-      {entryMode === 'manual' && (
-        <>
-      {/* Quick Preset 1-Tap Bar */}
-      <section aria-label="Preset Cepat 1-Tap">
-        <h2 className="text-xs font-medium text-stone-500 dark:text-stone-400">
-          Preset Cepat
-        </h2>
-        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-          {QUICK_PRESETS.map((preset) => {
-            const active = activePresetId === preset.id;
-            return (
+          {/* 3 Tipe: Keluar | Masuk | Pindah */}
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-stone-100/90 p-1 dark:bg-[#161311]">
+            {([
+              { id: 'expense', label: 'Keluar', cls: 'bg-red-600 text-white' },
+              { id: 'income', label: 'Masuk', cls: 'bg-emerald-700 text-white' },
+              { id: 'transfer', label: 'Pindah', cls: 'bg-[#C2410C] text-white' },
+            ] as const).map((tab) => (
               <button
-                key={preset.id}
+                key={tab.id}
                 type="button"
-                onClick={() => applyPreset(preset)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
-                  active
-                    ? 'border-[#C2410C] bg-[#C2410C] text-white shadow-xs'
-                    : 'border-stone-200/70 bg-white text-[#1C1917] hover:border-stone-300 dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200 dark:hover:border-stone-700'
+                onClick={() => switchType(tab.id)}
+                className={`rounded-lg py-2 text-xs font-bold transition active:scale-[0.98] ${
+                  txType === tab.id
+                    ? `${tab.cls} shadow-xs`
+                    : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400'
                 }`}
               >
-                <CategoryIcon name={preset.icon} className="h-3.5 w-3.5" />
-                <span>{preset.label}</span>
+                {tab.label}
               </button>
-            );
-          })}
-        </div>
-      </section>
+            ))}
+          </div>
 
-      {/* Form Input Transaksi */}
-      <form
-        ref={formRef}
-        onSubmit={handleSubmit}
-        className="rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-            {editingTx ? 'Edit Transaksi' : 'Catat Transaksi'}
-          </h2>
-          {editingTx && (
-            <button
-              type="button"
-              onClick={resetFormForNextEntry}
-              className="rounded-lg px-2 py-1 text-xs font-medium text-[#C2410C] transition hover:bg-[#FFF7ED] active:scale-[0.98] dark:text-[#FB923C] dark:hover:bg-orange-950/40"
-            >
-              Batal Edit
-            </button>
+          {/* Preset 1-Tap */}
+          {!editingTx && (
+            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              {QUICK_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset)}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition active:scale-[0.97] ${
+                    activePresetId === preset.id
+                      ? 'border-[#C2410C] bg-[#C2410C] text-white'
+                      : 'border-stone-200/80 bg-stone-50 text-[#1C1917] dark:border-stone-700 dark:bg-[#161311] dark:text-stone-200'
+                  }`}
+                >
+                  <CategoryIcon name={preset.icon} className="h-3 w-3" />
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           )}
-        </div>
 
-        {/* Toggle Masuk / Keluar / Transfer */}
-        <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-stone-200/70 bg-stone-50/80 p-1 dark:border-stone-800 dark:bg-[#161311]">
-          {([
-            { id: 'income', label: 'Masuk', activeClass: 'bg-emerald-700 text-white' },
-            { id: 'expense', label: 'Keluar', activeClass: 'bg-red-600 text-white' },
-            { id: 'transfer', label: 'Transfer', activeClass: 'bg-[#C2410C] text-white' },
-          ] as const).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => switchType(tab.id)}
-              className={`rounded-lg py-2 text-xs font-semibold transition active:scale-[0.98] ${
-                txType === tab.id
-                  ? `${tab.activeClass} shadow-xs`
-                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-4 space-y-4">
-          {/* Input Nominal Besar */}
+          {/* Nominal Besar + Chip Cepat */}
           <div>
-            <label htmlFor="tx-amount" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-              Nominal
-            </label>
-            <div className="relative mt-1">
-              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-semibold text-stone-400">
+            <div className="relative">
+              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-bold text-stone-400">
                 Rp
               </span>
               <input
@@ -1492,13 +669,14 @@ export function TransactionsTab({
                 id="tx-amount"
                 type="text"
                 inputMode="numeric"
+                aria-label="Nominal transaksi"
                 value={formatInputRupiah(amount)}
                 onChange={(e) => {
                   setAmount(parseRupiahInput(e.target.value));
                   setFormError('');
                 }}
                 placeholder="0"
-                className={`tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 py-3 pr-4 pl-11 text-2xl font-bold placeholder:text-stone-400/70 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:focus:border-[#FB923C] ${
+                className={`tabular-nums w-full rounded-xl border border-stone-200/80 bg-stone-50/80 py-3 pr-14 pl-11 text-2xl font-extrabold placeholder:text-stone-300 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] ${
                   txType === 'income'
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : txType === 'expense'
@@ -1506,158 +684,138 @@ export function TransactionsTab({
                       : 'text-[#C2410C] dark:text-[#FB923C]'
                 }`}
               />
-            </div>
-          </div>
-
-          {/* Tanggal & Jam */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label htmlFor="tx-date" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                Tanggal
-              </label>
-              <input
-                id="tx-date"
-                type="date"
-                required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-              />
-            </div>
-            <div className="min-w-0">
-              <label htmlFor="tx-time" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                Jam
-              </label>
-              <input
-                id="tx-time"
-                type="time"
-                required
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className="tabular-nums mt-1 w-full min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-              />
-            </div>
-          </div>
-
-          {/* Pemilih Dompet (& Dompet Tujuan jika transfer) */}
-          <div className={txType === 'transfer' ? 'grid grid-cols-2 gap-3' : ''}>
-            <div className="min-w-0">
-              <label htmlFor="tx-wallet" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                {txType === 'transfer' ? 'Dari Dompet' : 'Dompet'}
-              </label>
-              <select
-                id="tx-wallet"
-                value={effectiveWalletId}
-                onChange={(e) => {
-                  const nextFrom = e.target.value;
-                  setWalletId(nextFrom);
-                  if (!editingTx) {
-                    setAffectsWallet(defaultAffectsWalletFor(txType, nextFrom));
-                  }
-                  if (txType === 'transfer' && nextFrom === effectiveToWalletId) {
-                    setToWalletId(findOtherWallet(wallets, nextFrom));
-                  }
-                }}
-                className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-              >
-                {wallets.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name} ({formatRupiah(w.balance)})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {txType === 'transfer' && (
-              <div className="min-w-0">
-                <label htmlFor="tx-to-wallet" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                  Ke Dompet
-                </label>
-                {wallets.length < 2 ? (
-                  <p className="mt-1 rounded-xl border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                    Minimal 2 dompet untuk transfer.
-                  </p>
-                ) : (
-                  <select
-                    id="tx-to-wallet"
-                    value={effectiveToWalletId}
-                    onChange={(e) => setToWalletId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-                  >
-                    {wallets
-                      .filter((w) => w.id !== effectiveWalletId)
-                      .map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {w.name} ({formatRupiah(w.balance)})
-                        </option>
-                      ))}
-                  </select>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Bank Jago Vault Guard & Non-Jago Sync Option */}
-          {txType === 'transfer' && isPrimaryVaultWallet(effectiveWalletId) && (
-            <p className="rounded-xl border border-amber-300/80 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-              <strong>Mode Darurat:</strong> Mengalihkan dana dari Bank Jago (Brankas Target) ke
-              dompet lain.
-            </p>
-          )}
-
-          {txType !== 'transfer' && (
-            <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-[#161311]">
-              {isPrimaryVaultWallet(effectiveWalletId) && txType === 'expense' && (
-                <p className="mb-2 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                  Bank Jago khusus Brankas Target. Untuk bayar target gunakan Tab Target; aktifkan
-                  di bawah hanya jika pengeluaran darurat.
-                </p>
+              {amount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAmount(0)}
+                  className="absolute inset-y-0 right-3 text-xs font-semibold text-stone-400 hover:text-stone-600"
+                >
+                  Hapus
+                </button>
               )}
-              <label className="flex items-start gap-2 text-xs text-[#1C1917] dark:text-stone-200">
-                <input
-                  type="checkbox"
-                  checked={affectsWallet}
-                  onChange={(e) => setAffectsWallet(e.target.checked)}
-                  className="mt-0.5 accent-[#C2410C]"
-                />
-                <span>
-                  <strong className="font-semibold">
-                    {isPrimaryVaultWallet(effectiveWalletId)
-                      ? txType === 'expense'
-                        ? 'Konfirmasi potong saldo Bank Jago (Darurat)'
-                        : 'Tambahkan langsung ke saldo Bank Jago'
-                      : 'Ikut ubah saldo dompet ini otomatis'}
-                  </strong>
-                  <span className="mt-0.5 block text-[11px] text-stone-500 dark:text-stone-400">
-                    {affectsWallet
-                      ? 'Saldo dompet langsung berubah saat transaksi disimpan.'
-                      : 'Catat untuk Riwayat & Analisa saja — saldo dompet tidak dipotong/ditambah lagi.'}
+            </div>
+
+            <div className="mt-2 grid grid-cols-4 gap-1.5">
+              {QUICK_AMOUNTS.map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => {
+                    setAmount((prev) => prev + val);
+                    setFormError('');
+                  }}
+                  className="tabular-nums rounded-lg border border-stone-200/70 bg-stone-50/80 py-1.5 text-[11px] font-semibold text-stone-600 transition hover:border-[#F97316]/50 hover:text-[#C2410C] active:scale-[0.97] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300"
+                >
+                  +{val / 1000}rb
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Pilihan Dompet (Tap langsung) */}
+          {txType === 'transfer' ? (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="min-w-0">
+                <label htmlFor="tx-wallet" className="block text-[11px] font-medium text-stone-500">
+                  Dari
+                </label>
+                <select
+                  id="tx-wallet"
+                  value={effectiveWalletId}
+                  onChange={(e) => {
+                    const nextFrom = e.target.value;
+                    setWalletId(nextFrom);
+                    if (nextFrom === effectiveToWalletId) {
+                      setToWalletId(findOtherWallet(wallets, nextFrom));
+                    }
+                  }}
+                  className="mt-1 w-full rounded-xl border border-stone-200/80 bg-stone-50/80 px-2.5 py-2 text-xs font-semibold text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                >
+                  {wallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} ({formatRupiah(w.balance)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="tx-to-wallet" className="block text-[11px] font-medium text-stone-500">
+                  Ke
+                </label>
+                <select
+                  id="tx-to-wallet"
+                  value={effectiveToWalletId}
+                  onChange={(e) => setToWalletId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-stone-200/80 bg-stone-50/80 px-2.5 py-2 text-xs font-semibold text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                >
+                  {wallets
+                    .filter((w) => w.id !== effectiveWalletId)
+                    .map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({formatRupiah(w.balance)})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
+                <span className="font-medium">Dompet</span>
+                <label className="inline-flex items-center gap-1.5 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={affectsWallet}
+                    onChange={(e) => setAffectsWallet(e.target.checked)}
+                    className="accent-[#C2410C]"
+                  />
+                  <span>
+                    {isPrimaryVaultWallet(effectiveWalletId) && txType === 'expense'
+                      ? 'Potong Jago (Darurat)'
+                      : 'Ubah saldo'}
                   </span>
-                </span>
-              </label>
+                </label>
+              </div>
+              <div className="mt-1.5 flex gap-1.5 overflow-x-auto pb-0.5">
+                {wallets.map((w) => {
+                  const active = w.id === effectiveWalletId;
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => {
+                        setWalletId(w.id);
+                        if (!editingTx) setAffectsWallet(defaultSyncFor(txType, w.id));
+                      }}
+                      className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-left transition active:scale-[0.97] ${
+                        active
+                          ? 'border-[#C2410C] bg-[#FFF7ED] text-[#C2410C] dark:border-[#FB923C] dark:bg-orange-950/40 dark:text-[#FB923C]'
+                          : 'border-stone-200/70 bg-stone-50/80 text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300'
+                      }`}
+                    >
+                      <span className="block text-[11px] font-bold">{w.name}</span>
+                      <span className="tabular-nums block text-[10px] opacity-75">
+                        {formatRupiah(w.balance)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
-          {/* Gentle low-balance clamp warning */}
           {clampCheck.clamped && (
-            <p
-              role="alert"
-              className="rounded-xl border border-amber-300/80 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-            >
-              Saldo <strong>{clampCheck.walletName}</strong> tersisa{' '}
-              <span className="tabular-nums font-semibold">{formatRupiah(clampCheck.available)}</span>{' '}
-              (kurang <span className="tabular-nums font-semibold">{formatRupiah(clampCheck.shortage)}</span>) — akan menjadi Rp0.
+            <p role="alert" className="rounded-xl bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              Saldo {clampCheck.walletName} tinggal {formatRupiah(clampCheck.available)} → jadi Rp0.
             </p>
           )}
 
-          {/* Pemilih Kategori dengan Icon + Tambah/Edit Custom */}
+          {/* Kategori Grid */}
           {txType !== 'transfer' && (
             <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                  Kategori
-                </span>
-                <div className="flex items-center gap-3">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-stone-500 dark:text-stone-400">Kategori</span>
+                <div className="flex items-center gap-2.5">
                   {selectedCategory && selectedCategory.type === txType && (
                     <button
                       type="button"
@@ -1665,7 +823,7 @@ export function TransactionsTab({
                         setEditingCategory(selectedCategory);
                         setCatModalOpen(true);
                       }}
-                      className="text-xs font-medium text-stone-500 transition hover:text-[#1C1917] active:scale-[0.98] dark:text-stone-400 dark:hover:text-stone-200"
+                      className="font-medium text-stone-500 hover:text-[#1C1917] dark:text-stone-400"
                     >
                       Edit
                     </button>
@@ -1676,15 +834,13 @@ export function TransactionsTab({
                       setEditingCategory(null);
                       setCatModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#C2410C] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
+                    className="inline-flex items-center gap-0.5 font-semibold text-[#C2410C] dark:text-[#FB923C]"
                   >
-                    <PlusIcon className="h-3 w-3" />
-                    Kategori
+                    <PlusIcon className="h-3 w-3" /> Baru
                   </button>
                 </div>
               </div>
-
-              <div className="mt-2 grid grid-cols-2 items-stretch gap-2">
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                 {visibleCategories.map((cat) => {
                   const active = cat.id === categoryId;
                   const style = CATEGORY_COLOR_STYLES[cat.color];
@@ -1693,13 +849,13 @@ export function TransactionsTab({
                       key={cat.id}
                       type="button"
                       onClick={() => setCategoryId(cat.id)}
-                      className={`flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition active:scale-[0.98] ${
+                      className={`flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition active:scale-[0.98] ${
                         active
                           ? 'border-[#F97316] bg-[#FFF7ED] text-[#1C1917] dark:border-[#FB923C] dark:bg-orange-950/35 dark:text-stone-100'
-                          : 'border-stone-200/70 bg-stone-50/70 text-[#1C1917] hover:border-stone-300 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300'
+                          : 'border-stone-200/70 bg-stone-50/70 text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300'
                       }`}
                     >
-                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${style.badge}`}>
+                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${style.badge}`}>
                         <CategoryIcon name={cat.icon} className="h-3.5 w-3.5" />
                       </span>
                       <span className="truncate">{cat.name}</span>
@@ -1710,251 +866,413 @@ export function TransactionsTab({
             </div>
           )}
 
-          {/* Optional Day Status on Income */}
-          {txType === 'income' && (
-            <div>
-              <label htmlFor="tx-day-status" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-                Status Hari
-              </label>
-              <select
-                id="tx-day-status"
-                value={dayStatus}
-                onChange={(e) => setDayStatus(e.target.value as DayStatus | '')}
-                className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+          {/* Catatan + Toggle Tanggal/Jam Kompak */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <input
+                id="tx-note"
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Catatan (opsional)"
+                className="min-w-0 flex-1 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs text-[#1C1917] placeholder:text-stone-400 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+              />
+              <button
+                type="button"
+                onClick={() => setShowDateTime((v) => !v)}
+                className="tabular-nums shrink-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-2 text-[11px] font-semibold text-stone-600 dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300"
               >
-                <option value="">Tanpa status</option>
-                {DAY_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
+                {date === today ? time : `${date.slice(5)}`} ▾
+              </button>
+            </div>
+
+            {showDateTime && (
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  aria-label="Tanggal"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-1.5 text-xs dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                />
+                <input
+                  type="time"
+                  aria-label="Jam"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2.5 py-1.5 text-xs dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+                />
+              </div>
+            )}
+          </div>
+
+          {formError && <p className="text-xs font-medium text-red-600 dark:text-red-400">{formError}</p>}
+
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
+          >
+            {editingTx ? 'Perbarui' : 'Simpan'}
+          </button>
+
+          {savedFeedback && (
+            <p role="status" className="text-center text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              ✓ {savedFeedback}
+            </p>
+          )}
+        </form>
+      )}
+
+      {/* MODE 2: TUTUP HARI (Rekap Malam — 1 Layar Super Simpel) */}
+      {mode === 'close-day' && (
+        <form
+          onSubmit={handleCloseDaySubmit}
+          className="space-y-3.5 rounded-2xl border border-stone-200/70 bg-white p-4 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#1C1917] dark:text-stone-100">
+              Bersih Hari Ini
+            </span>
+            {closeDateTarget.isOffDay ? (
+              <span className="rounded bg-[#FFF7ED] px-2 py-0.5 text-[10px] font-bold text-[#C2410C] dark:bg-orange-950/60 dark:text-[#FB923C]">
+                {closeDateTarget.isHiatus ? 'Hiatus · Bonus' : 'Libur · Bonus'}
+              </span>
+            ) : (
+              closeDateTarget.targetAmount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCloseAmount(closeDateTarget.targetAmount);
+                    setCloseError('');
+                  }}
+                  className="tabular-nums rounded-lg bg-[#FFF7ED] px-2.5 py-1 text-[11px] font-bold text-[#C2410C] transition hover:bg-[#FFEDD5] active:scale-[0.97] dark:bg-orange-950/50 dark:text-[#FB923C]"
+                >
+                  Isi Target {formatRupiah(closeDateTarget.targetAmount)}
+                </button>
+              )
+            )}
+          </div>
+
+          <div className="relative">
+            <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-bold text-stone-400">
+              Rp
+            </span>
+            <input
+              id="close-amount"
+              type="text"
+              inputMode="numeric"
+              aria-label="Bersih hari ini"
+              value={formatInputRupiah(closeAmount)}
+              onChange={(e) => {
+                setCloseAmount(parseRupiahInput(e.target.value));
+                setCloseError('');
+              }}
+              placeholder="0"
+              className="tabular-nums w-full rounded-xl border border-stone-200/80 bg-stone-50/80 py-3 pr-4 pl-11 text-3xl font-extrabold text-emerald-600 placeholder:text-stone-300 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-emerald-400"
+            />
+          </div>
+
+          {/* Masuk ke Dompet */}
+          <div>
+            <span className="block text-[11px] font-medium text-stone-500 dark:text-stone-400">
+              Simpan ke Dompet
+            </span>
+            <div className="mt-1.5 flex gap-1.5 overflow-x-auto pb-0.5">
+              {wallets.map((w) => {
+                const active = w.id === effectiveCloseWalletId;
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => setCloseWalletId(w.id)}
+                    className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-left transition active:scale-[0.97] ${
+                      active
+                        ? 'border-[#C2410C] bg-[#FFF7ED] text-[#C2410C] dark:border-[#FB923C] dark:bg-orange-950/40 dark:text-[#FB923C]'
+                        : 'border-stone-200/70 bg-stone-50/80 text-[#1C1917] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-300'
+                    }`}
+                  >
+                    <span className="block text-[11px] font-bold">{w.name}</span>
+                    <span className="tabular-nums block text-[10px] opacity-75">
+                      {formatRupiah(w.balance)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Opsional: Tambah Pengeluaran Operasional */}
+          <div className="rounded-xl border border-stone-200/70 bg-stone-50/70 p-2.5 dark:border-stone-800 dark:bg-[#161311]">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!showCloseExpenses && closeExpenses.length === 0) {
+                    handleAddCloseExpenseRow();
+                  } else {
+                    setShowCloseExpenses((v) => !v);
+                  }
+                }}
+                className="text-xs font-semibold text-[#C2410C] dark:text-[#FB923C]"
+              >
+                {showCloseExpenses ? '▾ Sembunyikan Pengeluaran' : '+ Catat Bensin / Makan (Opsional)'}
+              </button>
+              {showCloseExpenses && (
+                <button
+                  type="button"
+                  onClick={handleAddCloseExpenseRow}
+                  className="rounded-md bg-[#FFF7ED] px-2 py-0.5 text-[11px] font-bold text-[#C2410C] dark:bg-orange-950/50 dark:text-[#FB923C]"
+                >
+                  + Item
+                </button>
+              )}
+            </div>
+
+            {showCloseExpenses && (
+              <div className="mt-2.5 space-y-2">
+                {closeExpenses.map((row) => (
+                  <div key={row.rowId} className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
+                    <select
+                      aria-label="Kategori pengeluaran"
+                      value={row.categoryId}
+                      onChange={(e) =>
+                        setCloseExpenses((prev) =>
+                          prev.map((x) =>
+                            x.rowId === row.rowId ? { ...x, categoryId: e.target.value } : x,
+                          ),
+                        )
+                      }
+                      className="min-w-0 rounded-lg border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium dark:border-stone-700 dark:bg-[#1F1B18] dark:text-stone-100"
+                    >
+                      {expenseCategories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label="Nominal pengeluaran"
+                      value={formatInputRupiah(row.amount)}
+                      onChange={(e) =>
+                        setCloseExpenses((prev) =>
+                          prev.map((x) =>
+                            x.rowId === row.rowId
+                              ? { ...x, amount: parseRupiahInput(e.target.value) }
+                              : x,
+                          ),
+                        )
+                      }
+                      placeholder="Rp0"
+                      className="tabular-nums min-w-0 rounded-lg border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-bold text-red-600 dark:border-stone-700 dark:bg-[#1F1B18] dark:text-red-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCloseExpenses((prev) => prev.filter((x) => x.rowId !== row.rowId))
+                      }
+                      aria-label="Hapus baris"
+                      className="px-1.5 text-xs text-stone-400 hover:text-red-500"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+
+                <label className="flex items-center gap-1.5 pt-1 text-[11px] text-stone-500 dark:text-stone-400">
+                  <input
+                    type="checkbox"
+                    checked={closeExpensesDeductWallet}
+                    onChange={(e) => setCloseExpensesDeductWallet(e.target.checked)}
+                    className="accent-[#C2410C]"
+                  />
+                  <span>Ikut potong saldo Cash</span>
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <input
+              type="text"
+              value={closeNote}
+              onChange={(e) => setCloseNote(e.target.value)}
+              placeholder="Catatan (opsional)"
+              className="min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-xs dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+            />
+            <input
+              type="date"
+              aria-label="Tanggal tutup hari"
+              value={closeDate}
+              onChange={(e) => setCloseDate(e.target.value)}
+              className="tabular-nums rounded-xl border border-stone-200/70 bg-stone-50/80 px-2 py-2 text-xs dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+            />
+          </div>
+
+          {closeError && <p className="text-xs font-medium text-red-600 dark:text-red-400">{closeError}</p>}
+
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
+          >
+            Simpan Tutup Hari
+          </button>
+
+          {savedFeedback && (
+            <p role="status" className="text-center text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              ✓ {savedFeedback}
+            </p>
+          )}
+        </form>
+      )}
+
+      {/* RIWAYAT TRANSAKSI */}
+      <section aria-label="Riwayat Transaksi" className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold tracking-tight text-[#1C1917] dark:text-stone-100">
+            Riwayat{' '}
+            <span className="tabular-nums font-normal text-stone-400">
+              ({filteredTotals.count})
+            </span>
+          </h2>
+          <div className="flex items-center gap-2">
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter(DEFAULT_TRANSACTION_FILTER);
+                  setShowFilters(false);
+                }}
+                className="text-xs font-semibold text-[#C2410C] dark:text-[#FB923C]"
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              className="rounded-lg border border-stone-200/70 bg-white px-2.5 py-1 text-xs font-semibold text-stone-600 dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-300"
+            >
+              Filter {showFilters ? '▴' : '▾'}
+            </button>
+          </div>
+        </div>
+
+        {showFilters && (
+          <div className="space-y-2 rounded-2xl border border-stone-200/70 bg-white p-3 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
+            <div className="grid grid-cols-4 gap-1 rounded-xl bg-stone-100/80 p-1 dark:bg-[#161311]">
+              {([
+                { id: 'all', label: 'Semua' },
+                { id: 'income', label: 'Masuk' },
+                { id: 'expense', label: 'Keluar' },
+                { id: 'transfer', label: 'Pindah' },
+              ] as const).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setFilter((prev) => ({ ...prev, type: pill.id }))}
+                  className={`rounded-lg py-1 text-xs font-semibold ${
+                    filter.type === pill.id
+                      ? 'bg-[#C2410C] text-white'
+                      : 'text-stone-500 dark:text-stone-400'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="search"
+              value={filter.query}
+              onChange={(e) => setFilter((prev) => ({ ...prev, query: e.target.value }))}
+              placeholder="Cari catatan / kategori..."
+              className="w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-1.5 text-xs dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
+            />
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <select
+                aria-label="Filter bulan"
+                value={filter.month}
+                onChange={(e) => setFilter((prev) => ({ ...prev, month: e.target.value }))}
+                className="min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2 py-1.5 text-[11px] font-medium dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
+              >
+                <option value="ALL">Bulan</option>
+                {availableMonths.map((month) => (
+                  <option key={month} value={month}>
+                    {formatMonthLabel(month)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter kategori"
+                value={filter.categoryId}
+                onChange={(e) => setFilter((prev) => ({ ...prev, categoryId: e.target.value }))}
+                className="min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2 py-1.5 text-[11px] font-medium dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
+              >
+                <option value="ALL">Kategori</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter dompet"
+                value={filter.walletId}
+                onChange={(e) => setFilter((prev) => ({ ...prev, walletId: e.target.value }))}
+                className="min-w-0 rounded-xl border border-stone-200/70 bg-stone-50/80 px-2 py-1.5 text-[11px] font-medium dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
+              >
+                <option value="ALL">Dompet</option>
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
                   </option>
                 ))}
               </select>
             </div>
-          )}
 
-          {/* Catatan */}
-          <div>
-            <label htmlFor="tx-note" className="block text-xs font-medium text-stone-500 dark:text-stone-400">
-              Catatan
-            </label>
-            <input
-              id="tx-note"
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Catatan singkat (opsional)"
-              className="mt-1 w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-3 py-2 text-sm text-[#1C1917] placeholder:text-stone-400 focus:border-[#F97316] focus:bg-white focus:outline-none dark:border-stone-800 dark:bg-[#161311] dark:text-stone-100"
-            />
-          </div>
-
-          {formError && (
-            <p className="text-xs font-medium text-red-600 dark:text-red-400">{formError}</p>
-          )}
-
-          <button
-            type="submit"
-            className="w-full rounded-xl bg-[#C2410C] py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#9A3412] active:scale-[0.98]"
-          >
-            {editingTx ? 'Perbarui Transaksi' : 'Simpan Transaksi'}
-          </button>
-
-          {savedFeedback && (
-            <p role="status" className="text-center text-xs font-medium text-emerald-600 dark:text-emerald-400">
-              ✓ {savedFeedback}
-            </p>
-          )}
-        </div>
-      </form>
-        </>
-      )}
-
-      {/* Riwayat Keseluruhan */}
-      <section aria-label="Riwayat Transaksi" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-            Riwayat <span className="tabular-nums font-normal text-stone-500 dark:text-stone-400">({filteredTotals.count})</span>
-          </h2>
-          {hasActiveFilter && (
-            <button
-              type="button"
-              onClick={() => {
-                setFilter(DEFAULT_TRANSACTION_FILTER);
-                setShowDateRange(false);
-              }}
-              className="text-xs font-semibold text-[#C2410C] transition hover:underline active:scale-[0.98] dark:text-[#FB923C]"
-            >
-              Reset Filter
-            </button>
-          )}
-        </div>
-
-        {/* Type Filter Pills */}
-        <div className="grid grid-cols-4 gap-1 rounded-xl border border-stone-200/70 bg-white p-1 shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
-          {([
-            { id: 'all', label: 'Semua' },
-            { id: 'income', label: 'Masuk' },
-            { id: 'expense', label: 'Keluar' },
-            { id: 'transfer', label: 'Transfer' },
-          ] as const).map((pill) => (
-            <button
-              key={pill.id}
-              type="button"
-              onClick={() => setFilter((prev) => ({ ...prev, type: pill.id }))}
-              className={`rounded-lg py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
-                filter.type === pill.id
-                  ? 'bg-[#C2410C] text-white'
-                  : 'text-stone-500 hover:text-[#1C1917] dark:text-stone-400 dark:hover:text-stone-200'
-              }`}
-            >
-              {pill.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Search */}
-        <input
-          type="search"
-          value={filter.query}
-          onChange={(e) => setFilter((prev) => ({ ...prev, query: e.target.value }))}
-          placeholder="Cari transaksi..."
-          className="w-full rounded-xl border border-stone-200/70 bg-white px-3 py-2 text-sm text-[#1C1917] placeholder:text-stone-400 focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-100"
-        />
-
-        {/* Month, Category, Wallet Filters */}
-        <div className="grid grid-cols-3 gap-2">
-          <select
-            aria-label="Filter bulan"
-            value={filter.month}
-            onChange={(e) => setFilter((prev) => ({ ...prev, month: e.target.value }))}
-            className="w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
-          >
-            <option value="ALL">Semua Bulan</option>
-            {availableMonths.map((month) => (
-              <option key={month} value={month}>
-                {formatMonthLabel(month)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter kategori"
-            value={filter.categoryId}
-            onChange={(e) => setFilter((prev) => ({ ...prev, categoryId: e.target.value }))}
-            className="w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
-          >
-            <option value="ALL">Semua Kategori</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter dompet"
-            value={filter.walletId}
-            onChange={(e) => setFilter((prev) => ({ ...prev, walletId: e.target.value }))}
-            className="w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
-          >
-            <option value="ALL">Semua Dompet</option>
-            {wallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Optional Date Range Toggle */}
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowDateRange((v) => !v)}
-            className="text-xs font-medium text-stone-500 transition hover:text-[#C2410C] dark:text-stone-400 dark:hover:text-[#FB923C]"
-          >
-            {showDateRange || filter.dateFrom || filter.dateTo
-              ? '▾ Tutup Rentang Tanggal'
-              : '▸ Rentang Tanggal'}
-          </button>
-          {(showDateRange || filter.dateFrom || filter.dateTo) && (
-            <div className="mt-2 grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               <input
                 type="date"
                 aria-label="Dari tanggal"
                 value={filter.dateFrom}
                 onChange={(e) => setFilter((prev) => ({ ...prev, dateFrom: e.target.value }))}
-                className="tabular-nums w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
+                className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2 py-1.5 text-[11px] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
               />
               <input
                 type="date"
                 aria-label="Sampai tanggal"
                 value={filter.dateTo}
                 onChange={(e) => setFilter((prev) => ({ ...prev, dateTo: e.target.value }))}
-                className="tabular-nums w-full min-w-0 rounded-xl border border-stone-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] focus:border-[#F97316] focus:outline-none dark:border-stone-800 dark:bg-[#1F1B18] dark:text-stone-200"
+                className="tabular-nums w-full rounded-xl border border-stone-200/70 bg-stone-50/80 px-2 py-1.5 text-[11px] dark:border-stone-800 dark:bg-[#161311] dark:text-stone-200"
               />
-            </div>
-          )}
-        </div>
-
-        {/* Filtered Totals Strip */}
-        {filteredTotals.count > 0 && (
-          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-stone-200/70 bg-white p-3 text-center shadow-xs dark:border-stone-800 dark:bg-[#1F1B18]">
-            <div className="min-w-0">
-              <span className="block text-xs text-stone-500 dark:text-stone-400">Masuk</span>
-              <span className="tabular-nums block truncate text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                {formatRupiah(filteredTotals.totalIncome)}
-              </span>
-            </div>
-            <div className="min-w-0">
-              <span className="block text-xs text-stone-500 dark:text-stone-400">Keluar</span>
-              <span className="tabular-nums block truncate text-xs font-semibold text-red-600 dark:text-red-400">
-                {formatRupiah(filteredTotals.totalExpense)}
-              </span>
-            </div>
-            <div className="min-w-0">
-              <span className="block text-xs text-stone-500 dark:text-stone-400">Netto</span>
-              <span
-                className={`tabular-nums block truncate text-xs font-semibold ${
-                  filteredTotals.net >= 0
-                    ? 'text-[#1C1917] dark:text-stone-100'
-                    : 'text-red-600 dark:text-red-400'
-                }`}
-              >
-                {formatRupiah(filteredTotals.net)}
-              </span>
             </div>
           </div>
         )}
 
-        {/* Date-Grouped All-Time List */}
         {groupedByDate.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center dark:border-stone-800 dark:bg-[#1F1B18]/60">
-            <p className="text-sm font-semibold text-[#1C1917] dark:text-stone-300">
-              Belum ada transaksi
-            </p>
-            {hasActiveFilter && (
-              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-                Ubah atau reset filter di atas.
-              </p>
-            )}
+          <div className="rounded-2xl border border-dashed border-stone-300/80 bg-white/70 p-6 text-center text-xs font-medium text-stone-400 dark:border-stone-800 dark:bg-[#1F1B18]/60">
+            Belum ada transaksi
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3">
             {groupedByDate.map((group) => (
-              <div key={group.date} className="space-y-2">
+              <div key={group.date} className="space-y-1.5">
                 <div className="flex items-center justify-between px-1 text-xs">
                   <span className="font-semibold text-[#1C1917] dark:text-stone-200">
                     {formatIndonesianDate(group.date)}
                   </span>
-                  <span className="tabular-nums text-xs text-stone-500 dark:text-stone-400">
+                  <span className="tabular-nums text-[11px]">
                     {group.totalIncome > 0 && (
-                      <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                         +{formatRupiah(group.totalIncome)}
                       </span>
                     )}
                     {group.totalIncome > 0 && group.totalExpense > 0 && ' · '}
                     {group.totalExpense > 0 && (
-                      <span className="font-medium text-red-600 dark:text-red-400">
+                      <span className="font-semibold text-red-600 dark:text-red-400">
                         -{formatRupiah(group.totalExpense)}
                       </span>
                     )}
@@ -1964,8 +1282,8 @@ export function TransactionsTab({
                 <div className="divide-y divide-stone-200/70 overflow-hidden rounded-2xl border border-stone-200/70 bg-white shadow-xs dark:divide-stone-800 dark:border-stone-800 dark:bg-[#1F1B18]">
                   {group.transactions.map((tx) => {
                     const cat = categoryById.get(tx.categoryId);
-                    const fromWallet = walletById.get(tx.walletId)?.name ?? tx.walletId;
-                    const toWallet = tx.toWalletId
+                    const fromW = walletById.get(tx.walletId)?.name ?? tx.walletId;
+                    const toW = tx.toWalletId
                       ? (walletById.get(tx.toWalletId)?.name ?? tx.toWalletId)
                       : '';
                     const isConfirming = confirmDeleteId === tx.id;
@@ -1974,10 +1292,10 @@ export function TransactionsTab({
                       : CATEGORY_COLOR_STYLES.orange;
 
                     return (
-                      <article key={tx.id} className="p-3.5">
-                        <div className="flex items-start gap-3">
+                      <article key={tx.id} className="p-3">
+                        <div className="flex items-center gap-2.5">
                           <span
-                            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
                               tx.type === 'transfer'
                                 ? 'bg-[#FFF7ED] text-[#C2410C] dark:bg-orange-950/50 dark:text-[#FB923C]'
                                 : catStyle.badge
@@ -1991,91 +1309,54 @@ export function TransactionsTab({
                           </span>
 
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="truncate text-sm font-semibold text-[#1C1917] dark:text-stone-100">
-                                  {tx.type === 'transfer'
-                                    ? `${fromWallet} → ${toWallet}`
-                                    : (cat?.name ?? 'Kategori')}
-                                </p>
-                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
-                                  <span className="tabular-nums">{tx.time}</span>
-                                  <span>·</span>
-                                  <span>
-                                    {tx.type === 'transfer' ? 'Transfer' : fromWallet}
-                                  </span>
-                                  {tx.dayStatus && (
-                                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-medium text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-                                      {tx.dayStatus}
-                                    </span>
-                                  )}
-                                  {tx.targetId && (
-                                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                      Target
-                                    </span>
-                                  )}
-                                  {tx.affectsWallet === false && (
-                                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-500 dark:bg-stone-800 dark:text-stone-400">
-                                      Analisa
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
+                            <p className="truncate text-xs font-bold text-[#1C1917] dark:text-stone-100">
+                              {tx.type === 'transfer'
+                                ? `${fromW} → ${toW}`
+                                : (cat?.name ?? 'Kategori')}
+                            </p>
+                            <p className="truncate text-[11px] text-stone-500 dark:text-stone-400">
+                              {tx.time} · {tx.type === 'transfer' ? 'Pindah' : fromW}
+                              {tx.note ? ` · ${tx.note}` : ''}
+                            </p>
+                          </div>
 
-                              <p
-                                className={`tabular-nums shrink-0 text-right text-sm font-bold ${
-                                  tx.type === 'income'
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : tx.type === 'expense'
-                                      ? 'text-red-600 dark:text-red-400'
-                                      : 'text-[#C2410C] dark:text-[#FB923C]'
-                                }`}
-                              >
-                                {tx.type === 'income'
-                                  ? '+'
+                          <div className="shrink-0 text-right">
+                            <p
+                              className={`tabular-nums text-xs font-bold ${
+                                tx.type === 'income'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
                                   : tx.type === 'expense'
-                                    ? '-'
-                                    : ''}
-                                {formatRupiah(tx.amount)}
-                              </p>
-                            </div>
-
-                            {tx.note && (
-                              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-                                {tx.note}
-                              </p>
-                            )}
-
-                            <div className="mt-2 flex items-center justify-end gap-2">
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-[#C2410C] dark:text-[#FB923C]'
+                              }`}
+                            >
+                              {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}
+                              {formatRupiah(tx.amount)}
+                            </p>
+                            <div className="mt-0.5 flex items-center justify-end gap-2 text-[10px]">
                               <button
                                 type="button"
                                 onClick={() => handleEditTx(tx)}
-                                className="rounded-lg px-2 py-0.5 text-xs font-medium text-stone-500 transition hover:bg-stone-100 hover:text-[#1C1917] active:scale-[0.98] dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-200"
+                                className="font-medium text-stone-400 hover:text-[#1C1917] dark:hover:text-stone-200"
                               >
                                 Edit
                               </button>
                               {isConfirming ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteTx(tx.id)}
-                                    className="rounded-lg bg-red-600 px-2.5 py-0.5 text-xs font-semibold text-white transition hover:bg-red-700 active:scale-[0.98]"
-                                  >
-                                    Hapus?
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteId(null)}
-                                    className="rounded-lg px-2 py-0.5 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
-                                  >
-                                    Batal
-                                  </button>
-                                </>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeleteTransaction(tx.id);
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="font-bold text-red-600"
+                                >
+                                  Ya, Hapus
+                                </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(tx.id)}
-                                  className="rounded-lg px-2 py-0.5 text-xs font-medium text-red-600 transition hover:bg-red-50 active:scale-[0.98] dark:text-red-400 dark:hover:bg-red-950/40"
+                                  className="font-medium text-red-500"
                                 >
                                   Hapus
                                 </button>
@@ -2097,9 +1378,7 @@ export function TransactionsTab({
         <CategoryModal
           initialType={txType}
           editingCategory={editingCategory}
-          onSave={(input) => {
-            onUpsertCategory(input);
-          }}
+          onSave={(input) => onUpsertCategory(input)}
           onClose={() => {
             setCatModalOpen(false);
             setEditingCategory(null);
